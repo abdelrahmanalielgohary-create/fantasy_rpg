@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'game/rpg_game.dart';
+import 'ui/hud_overlay.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -44,18 +45,32 @@ class _GamePageState extends State<GamePage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: GameWidget<RpgGame>(
-        game: _game,
-        loadingBuilder: (context) => const ColoredBox(
-          color: Color(0xFF14131A),
-          child: Center(
-            child: SizedBox(
-              width: 36,
-              height: 36,
-              child: CircularProgressIndicator(strokeWidth: 2),
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          GameWidget<RpgGame>(
+            game: _game,
+            loadingBuilder: (context) => const ColoredBox(
+              color: Color(0xFF14131A),
+              child: Center(
+                child: SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
             ),
           ),
-        ),
+          SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 0, 0),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: HudOverlay(),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -1,17 +1,85 @@
-# fantasy_rpg
+# Fantasy RPG — 2D Action RPG (Flutter + Flame)
 
-A new Flutter project.
+لعبة RPG ثنائية الأبعاد، Real-time، بمحرك **Flame** فوق Flutter.
+الهدف: نظام تطوير شخصية **مفتوح** (classless) — اللاعب يبني هويته بنفسه.
 
-## Getting Started
+---
 
-This project is a starting point for a Flutter application.
+## تشغيل المشروع
 
-A few resources to get you started if this is your first Flutter project:
+```bash
+cd fantasy_rpg
+flutter pub get
+flutter run                # على أندرويد موصول
+flutter run -d edge        # تجربة سريعة على المتصفح
+flutter test               # اختبارات الحركة/الكوليزيون/الكاميرا
+```
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+> بناء نسخة Windows محتاج تثبيت Visual Studio + "Desktop development with C++".
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## التحكم
+
+| الإدخال | الحركة |
+|---|---|
+| `WASD` / الأسهم | تحرك (كيبورد) |
+| الستيك الأيسر (يسار تحت) | تحرك (لمس/ماوس) |
+
+---
+
+## حالة التنفيذ
+
+| المرحلة | الحالة |
+|---|---|
+| **M0** — حركة + كاميرا + كوليزيون + غرفة | ✅ مكتمل |
+| M1 — قتال، HP، وحش | ⬜ التالي |
+| M2 — XP + ليفل + شجرة مهارات | ⬜ |
+| M3 — إنفنتوري + تجهيز + loot | ⬜ |
+| M4 — NPC + حوار + كويست | ⬜ |
+| M5 — خرائط متعددة + بوس | ⬜ |
+| M6 — حفظ/تحميل + إعدادات | ⬜ |
+| M7 — محتوى قصصي + توازن + بوليش | ⬜ |
+| M8 — نشر | ⬜ |
+
+## هيكل المشروع
+
+```
+lib/
+├─ main.dart                  نقطة البداية + GameWidget + HUD overlay
+├─ core/palette.dart          ألوان placeholder + الـ UI
+├─ ui/hud_overlay.dart        واجهة Flutter فوق اللعبة (HUD/منيوهات لاحقًا)
+└─ game/
+   ├─ rpg_game.dart           جذر اللعبة (world + camera + joystick)
+   ├─ entities/player.dart    اللاعب: إدخال، حركة، كوليزيون، رسم
+   └─ world/room.dart         الغرفة: ASCII map + شبكة كوليزيون + رسم
+test/
+├─ room_test.dart             سلامة الخريطة والكوليزيون
+└─ player_test.dart           الحركة، الكاميرا، منع اختراق الحوائط
+```
+
+### قرارات معمارية اتاخدت في M0
+
+1. **الكوليزيون على شبكة** (grid) مش قائمة Rects — O(1) تقريبًا وبيتحاكي
+   الـ tilemap اللي هييجي في M1.
+2. **الحركة منفصلة على المحورين** — اللاعب يزحلق على الحيطة بدل ما يعلق.
+3. **Sub-stepping كل 4 بكسل** — منع التسريب (tunneling) عبر الحيطة.
+4. **`Room` هو اللي يعرف الخريطة** — لو استبدلناه بـ Tiled لاحقًا، مش هنلمس اللاعب.
+5. **الـ UI بـ Flutter widgets** فوق الـ canvas، مش نصوص Flame.
+6. **الزوم مشتق من ارتفاع الشاشة** — نفس الإحساس على موبايل/تابلت/ديسكتوب.
+7. **الكاميرا بتتحرك بـ smoothing** مش snap — إحساس أنعم.
+
+### مصايد اتصلحت (خلي بالك منها بعدين)
+
+- **الكاميرا في Flame ليها أعلى priority (`0x7fffffff`)**، فأي كومبوننت بيتضاف
+  على جذر اللعبة بيترسم **تحت** العالم ومش بيبان. أي حاجة HUD-ish تتضاف على
+  `camera.viewport.add(...)` أو تتعمل Flutter widget.
+- `camera.follow(target, maxSpeed: X)`: الـ `maxSpeed` بوحدات **العالم/ثانية**،
+  مش معامل تنعيم. لو صغير الكاميرا هتزحف ورا اللاعب ببطء شديد.
+- مكوّنات Flame اللي بتعتمد على `margin` بتحسب موضعها من حجم الأب؛ لو الأب لسه
+  مش جاهز وقت الـ mount، بتطلع بره الشاشة. الأضمن تحدد `position` بنفسك في
+  `onGameResize`.
+
+## ملاحظات
+
+- المشروع محفوظ جوه OneDrive. لو حصل بطء أو مشاكل build غريبة، انقله لمسار
+  محلي زي `C:\dev\fantasy_rpg` (OneDrive بيعمل sync أثناء الـ build وبيقفل ملفات).
+- الأصول الحالية **مرسومة بالكود** (بدون صور) عشان نشتغل بدون انتظار أرت.
