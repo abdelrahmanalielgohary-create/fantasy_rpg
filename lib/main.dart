@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'game/rpg_game.dart';
+import 'ui/card_draft_overlay.dart';
+import 'ui/game_over_overlay.dart';
 import 'ui/hud_overlay.dart';
 
 Future<void> main() async {
@@ -61,14 +63,29 @@ class _GamePageState extends State<GamePage> {
               ),
             ),
           ),
-          SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 10, 0, 0),
-              child: Align(
-                alignment: Alignment.topLeft,
-                child: HudOverlay(),
-              ),
-            ),
+          // The run state notifies only on events (damage, level up, wave),
+          // so rebuilding the UI here is cheap.
+          AnimatedBuilder(
+            animation: _game.run,
+            builder: (context, _) {
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (!_game.run.gameOver)
+                    HudOverlay(run: _game.run, onAttack: _game.playerAttack),
+                  if (_game.run.draft != null)
+                    CardDraftOverlay(
+                      run: _game.run,
+                      onPick: _game.pickUpgrade,
+                    ),
+                  if (_game.run.gameOver)
+                    GameOverOverlay(
+                      run: _game.run,
+                      onRestart: _game.restartRun,
+                    ),
+                ],
+              );
+            },
           ),
         ],
       ),

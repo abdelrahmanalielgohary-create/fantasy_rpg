@@ -1,4 +1,3 @@
-import 'package:fantasy_rpg/game/entities/player.dart';
 import 'package:fantasy_rpg/game/rpg_game.dart';
 import 'package:flame_test/flame_test.dart';
 import 'package:flutter/services.dart';
@@ -72,7 +71,7 @@ void main() {
       game.update(0.5);
       final delta = game.player.position - start;
       expect(delta.length,
-          lessThanOrEqualTo(Player.walkSpeed * 0.5 + 0.001));
+          lessThanOrEqualTo(game.run.moveSpeed * 0.5 + 0.001));
     },
   );
 }
