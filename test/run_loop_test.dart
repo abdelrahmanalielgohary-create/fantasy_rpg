@@ -1,5 +1,9 @@
+import 'package:fantasy_rpg/game/entities/fireball.dart';
+import 'package:fantasy_rpg/game/entities/tornado.dart';
 import 'package:fantasy_rpg/game/rpg_game.dart';
+import 'package:flame/components.dart';
 import 'package:flame_test/flame_test.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Picks every card the current draft asks for.
@@ -11,13 +15,12 @@ void _drainDraft(RpgGame game) {
 }
 
 void main() {
-  final flameTester = FlameTester(RpgGame.new);
+  final flameTester = FlameTester(() => RpgGame(autoStart: true));
 
   flameTester.testGameWidget(
     'a level up opens a six-card draft and two picks close it',
     verify: (game, tester) async {
-      // Exactly one level (7 xp for level 2).
-      game.run.addEssence(8);
+      game.run.completeWaveLevelUp();
       expect(game.run.level, 2);
       expect(game.run.pendingLevelUps, 1);
 
@@ -44,8 +47,9 @@ void main() {
   flameTester.testGameWidget(
     'level 5 opens a three-card legendary draft with a single pick',
     verify: (game, tester) async {
-      // 7 + 10 + 13 + 16 = 46 xp lands exactly on level 5.
-      game.run.addEssence(46);
+      for (var i = 0; i < 4; i++) {
+        game.run.completeWaveLevelUp();
+      }
       expect(game.run.level, 5);
 
       game.update(1 / 60);
@@ -61,8 +65,9 @@ void main() {
   flameTester.testGameWidget(
     'every queued level up gets exactly one pick',
     verify: (game, tester) async {
-      // 7 + 10 + 13 = 30 xp -> three level ups.
-      game.run.addEssence(30);
+      for (var i = 0; i < 3; i++) {
+        game.run.completeWaveLevelUp();
+      }
       final levelUps = game.run.pendingLevelUps;
       expect(levelUps, 3);
 
@@ -79,17 +84,14 @@ void main() {
       expect(picks, levelUps * 2);
       expect(game.run.pendingLevelUps, 0);
       expect(game.run.isDrafting, isFalse);
-      expect(
-        game.run.taken.values.fold<int>(0, (a, b) => a + b),
-        levelUps * 2,
-      );
+      expect(game.run.taken.values.fold<int>(0, (a, b) => a + b), levelUps * 2);
     },
   );
 
   flameTester.testGameWidget(
     'restarting clears enemies, cards and health',
     verify: (game, tester) async {
-      game.run.addEssence(40);
+      game.run.completeWaveLevelUp();
       game.update(1 / 60);
       _drainDraft(game);
 
@@ -104,6 +106,64 @@ void main() {
       expect(game.run.taken, isEmpty);
       expect(game.run.wave, 1);
       expect(game.enemies, isEmpty);
+    },
+  );
+
+  flameTester.testGameWidget(
+    'camera shake offsets the camera and decays back to focus',
+    verify: (game, tester) async {
+      game.snapCameraToPlayer();
+      final base = game.camera.viewfinder.position.clone();
+
+      game.addShake(8, 0.25);
+      game.update(1 / 60);
+      final shaken = game.camera.viewfinder.position.clone();
+      expect(shaken.distanceTo(base), greaterThan(0));
+
+      for (var i = 0; i < 30; i++) {
+        game.update(1 / 60);
+      }
+      expect(game.camera.viewfinder.position.distanceTo(base), lessThan(0.01));
+    },
+  );
+
+  flameTester.testGameWidget(
+    'pressing space triggers the ultimate ability',
+    verify: (game, tester) async {
+      expect(game.run.canUseUltimate, isTrue);
+
+      game.player.onKeyEvent(
+        KeyDownEvent(
+          physicalKey: PhysicalKeyboardKey.space,
+          logicalKey: LogicalKeyboardKey.space,
+          timeStamp: Duration.zero,
+        ),
+        {LogicalKeyboardKey.space},
+      );
+
+      expect(game.run.canUseUltimate, isFalse);
+    },
+  );
+
+  flameTester.testGameWidget(
+    'restartRun clears lingering projectiles and tornadoes',
+    verify: (game, tester) async {
+      await game.world.add(
+        Fireball(
+          position: game.player.position.clone(),
+          direction: Vector2(1, 0),
+          damage: 5,
+        ),
+      );
+      await game.world.add(
+        Tornado(position: game.player.position.clone(), damage: 10),
+      );
+
+      game.restartRun();
+      game.update(1 / 60);
+
+      expect(game.world.children.whereType<Fireball>(), isEmpty);
+      expect(game.world.children.whereType<Tornado>(), isEmpty);
     },
   );
 }

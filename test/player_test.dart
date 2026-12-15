@@ -11,7 +11,7 @@ KeyDownEvent _keyDown(LogicalKeyboardKey key, PhysicalKeyboardKey physical) =>
     );
 
 void main() {
-  final flameTester = FlameTester(RpgGame.new);
+  final flameTester = FlameTester(() => RpgGame(autoStart: true));
 
   flameTester.testGameWidget(
     'player spawns on the walkable spawn tile',
@@ -36,8 +36,10 @@ void main() {
       }
 
       expect(game.player.position.x, greaterThan(startX));
-      expect(game.camera.viewfinder.position.x,
-          greaterThanOrEqualTo(startCameraX));
+      expect(
+        game.camera.viewfinder.position.x,
+        greaterThanOrEqualTo(startCameraX),
+      );
     },
   );
 
@@ -70,8 +72,7 @@ void main() {
       );
       game.update(0.5);
       final delta = game.player.position - start;
-      expect(delta.length,
-          lessThanOrEqualTo(game.run.moveSpeed * 0.5 + 0.001));
+      expect(delta.length, lessThanOrEqualTo(game.run.moveSpeed * 0.5 + 0.001));
     },
   );
 }

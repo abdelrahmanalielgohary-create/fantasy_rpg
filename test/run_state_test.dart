@@ -22,15 +22,17 @@ const _hpCard = Upgrade(
 
 void main() {
   group('RunState', () {
-    test('essence grants xp and levels up', () {
+    test('essence grants xp and wave completion levels up', () {
       final run = RunState();
       expect(run.level, 1);
 
       run.addEssence(100);
-
-      expect(run.level, greaterThan(1));
-      expect(run.pendingLevelUps, greaterThan(0));
       expect(run.totalEssence, 100);
+      expect(run.level, 1, reason: 'no mid-wave level up');
+
+      run.completeWaveLevelUp();
+      expect(run.level, 2);
+      expect(run.pendingLevelUps, 1);
     });
 
     test('cards stack additively into derived stats', () {
@@ -65,13 +67,15 @@ void main() {
       run.heal(50);
       expect(run.hp, 0, reason: 'healing after death must not resurrect');
 
-      run.addEssence(50);
-      expect(run.level, 1, reason: 'dead players gain no xp');
+      run.completeWaveLevelUp();
+      expect(run.level, 1, reason: 'dead players gain no level up');
     });
 
     test('milestone fires once per 5th level', () {
       final run = RunState();
-      run.addEssence(10_000);
+      for (var i = 0; i < 5; i++) {
+        run.completeWaveLevelUp();
+      }
       final level = run.level;
 
       expect(run.consumeMilestoneIfDue(), level % 5 == 0);
@@ -81,6 +85,7 @@ void main() {
     test('reset clears the whole run', () {
       final run = RunState();
       run.addEssence(100);
+      run.completeWaveLevelUp();
       run.applyUpgrade(_damageCard);
       run.damagePlayer(30);
 
@@ -91,6 +96,40 @@ void main() {
       expect(run.mods, same(StatMods.zero));
       expect(run.taken, isEmpty);
       expect(run.gameOver, isFalse);
+    });
+
+    test('xpGainPct grants a bonus level-up once accumulated to 100%', () {
+      const scholarCard = Upgrade(
+        id: 'test_scholar',
+        title: 'حكيم',
+        description: '+25%',
+        rarity: Rarity.rare,
+        tag: UpgradeTag.void_,
+        mods: StatMods(xpGainPct: 0.25),
+      );
+      final run = RunState();
+      run.applyUpgrade(scholarCard);
+
+      for (var i = 0; i < 3; i++) {
+        run.completeWaveLevelUp();
+      }
+      expect(run.level, 4);
+
+      run.completeWaveLevelUp();
+      expect(
+        run.level,
+        6,
+        reason: '4th wave with +25% xp grants +1 bonus level',
+      );
+      expect(run.pendingLevelUps, 5);
+    });
+
+    test('chest essence does not inflate wave kill progress', () {
+      final run = RunState();
+      run.startWaveProgress(10);
+      run.addEssence(35, fromKill: false);
+      expect(run.totalEssence, 35);
+      expect(run.xpFraction, 0);
     });
   });
 }

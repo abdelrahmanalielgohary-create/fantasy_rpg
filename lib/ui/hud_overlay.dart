@@ -1,14 +1,27 @@
+﻿import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../core/palette.dart';
+import '../features/combat/relic_system.dart';
 import '../game/run/run_state.dart';
 
-/// In-run HUD: wave / level / health / xp plus the touch attack button.
+/// In-run HUD: wave / level / health / xp plus the touch ultimate attack button.
 class HudOverlay extends StatelessWidget {
-  const HudOverlay({super.key, required this.run, required this.onAttack});
+  const HudOverlay({
+    super.key,
+    required this.run,
+    required this.onUltimate,
+    required this.onPause,
+    required this.onDodge,
+    required this.dodgeCharge,
+  });
 
   final RunState run;
-  final VoidCallback onAttack;
+  final VoidCallback onUltimate;
+  final VoidCallback onPause;
+  final VoidCallback onDodge;
+  final ValueListenable<double> dodgeCharge;
 
   @override
   Widget build(BuildContext context) {
@@ -17,11 +30,45 @@ class HudOverlay extends StatelessWidget {
       child: SafeArea(
         child: Stack(
           children: [
-            Positioned(left: 14, top: 12, child: _StatsPanel(run: run)),
+            Positioned(left: 14.w, top: 12.h, child: _StatsPanel(run: run)),
             Positioned(
-              right: 22,
-              bottom: 22,
-              child: _AttackButton(onAttack: onAttack),
+              right: 14.w,
+              top: 12.h,
+              child: Container(
+                decoration: BoxDecoration(
+                  color: const Color(0xCC14131A),
+                  borderRadius: BorderRadius.circular(12.r),
+                  border: Border.all(color: const Color(0x33FFFFFF)),
+                ),
+                child: IconButton(
+                  icon: Icon(
+                    Icons.pause_rounded,
+                    color: Palette.accent,
+                    size: 24.r,
+                  ),
+                  onPressed: onPause,
+                  padding: EdgeInsets.all(8.r),
+                  constraints: const BoxConstraints(),
+                ),
+              ),
+            ),
+            Positioned(
+              top: 14.h,
+              left: 0,
+              right: 0,
+              child: IgnorePointer(
+                child: Center(child: _ComboBadge(run: run)),
+              ),
+            ),
+            Positioned(
+              right: 22.w,
+              bottom: 112.h,
+              child: _DodgeButton(charge: dodgeCharge, onDodge: onDodge),
+            ),
+            Positioned(
+              right: 22.w,
+              bottom: 22.h,
+              child: _UltimateButton(run: run, onUltimate: onUltimate),
             ),
             Positioned(
               left: 0,
@@ -29,7 +76,7 @@ class HudOverlay extends StatelessWidget {
               bottom: 10,
               child: IgnorePointer(
                 child: Text(
-                  'مسافة / J / الزر للهجوم',
+                  'مسافة: ضربة خارقة · Shift: دودج',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 10,
@@ -95,13 +142,172 @@ class _StatsPanel extends StatelessWidget {
             label: '${run.hp.ceil()} / ${run.maxHp.ceil()}',
           ),
           const SizedBox(height: 6),
-          _Bar(
-            fraction: run.xpFraction,
-            height: 6,
-            color: Palette.accent,
+          _Bar(fraction: run.xpFraction, height: 6, color: Palette.accent),
+          if (run.relics.count > 0) ...[
+            const SizedBox(height: 7),
+            Wrap(
+              spacing: 4,
+              runSpacing: 4,
+              children: [
+                for (final relic in run.relics.owned) _RelicChip(relic: relic),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _RelicChip extends StatelessWidget {
+  const _RelicChip({required this.relic});
+
+  final Relic relic;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color(relic.colorValue);
+    return Tooltip(
+      message: '${relic.name} · ${relic.description}',
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.16),
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(color: color.withValues(alpha: 0.6)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.auto_awesome, size: 9, color: color),
+            const SizedBox(width: 3),
+            Text(relic.name, style: TextStyle(fontSize: 8.5, color: color)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Kill-streak readout under the top edge.
+class _ComboBadge extends StatelessWidget {
+  const _ComboBadge({required this.run});
+
+  final RunState run;
+
+  @override
+  Widget build(BuildContext context) {
+    final combo = run.combo;
+    if (!combo.isActive) return const SizedBox.shrink();
+
+    final color = switch (combo.tier) {
+      0 => const Color(0xFF8AC6FF),
+      1 => const Color(0xFF7CE38B),
+      2 => const Color(0xFFFFB74D),
+      _ => const Color(0xFFFF5252),
+    };
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: BoxDecoration(
+        color: const Color(0xCC14131A),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.7)),
+        boxShadow: [
+          BoxShadow(color: color.withValues(alpha: 0.25), blurRadius: 14),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'x${combo.multiplier.toStringAsFixed(2)}',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w900,
+              color: color,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '${combo.count} · ${combo.label}',
+            style: const TextStyle(fontSize: 10, color: Color(0xFFD8D3E6)),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 44,
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: LinearProgressIndicator(
+                value: combo.remaining,
+                minHeight: 4,
+                backgroundColor: const Color(0x33FFFFFF),
+                valueColor: AlwaysStoppedAnimation<Color>(color),
+              ),
+            ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Dodge button with a cooldown sweep, mirroring the shift/K key.
+class _DodgeButton extends StatelessWidget {
+  const _DodgeButton({required this.charge, required this.onDodge});
+
+  final ValueListenable<double> charge;
+  final VoidCallback onDodge;
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<double>(
+      valueListenable: charge,
+      builder: (context, charge, _) {
+        final ready = charge <= 0.001;
+        return GestureDetector(
+          onTap: onDodge,
+          child: Container(
+            width: 58,
+            height: 58,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: ready
+                  ? const Color(0xFF8AE9FF).withValues(alpha: 0.18)
+                  : const Color(0x33000000),
+              border: Border.all(
+                color: ready
+                    ? const Color(0xFF8AE9FF)
+                    : const Color(0x55FFFFFF),
+                width: ready ? 2.2 : 1.4,
+              ),
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                if (!ready)
+                  SizedBox(
+                    width: 58,
+                    height: 58,
+                    child: CircularProgressIndicator(
+                      value: 1 - charge,
+                      valueColor: const AlwaysStoppedAnimation<Color>(
+                        Color(0xFF8AE9FF),
+                      ),
+                      backgroundColor: const Color(0x22FFFFFF),
+                      strokeWidth: 2.5,
+                    ),
+                  ),
+                Icon(
+                  Icons.directions_run_rounded,
+                  size: 26,
+                  color: ready ? const Color(0xFF8AE9FF) : Palette.textDim,
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 }
@@ -118,10 +324,7 @@ class _Badge extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          label,
-          style: TextStyle(fontSize: 10, color: Palette.textDim),
-        ),
+        Text(label, style: TextStyle(fontSize: 10, color: Palette.textDim)),
         const SizedBox(width: 4),
         Text(
           value,
@@ -170,8 +373,6 @@ class _Bar extends StatelessWidget {
             ),
             if (label != null)
               Center(
-                // Numbers must stay LTR: the surrounding RTL direction would
-                // otherwise render "64 / 100" as "100 / 64".
                 child: Directionality(
                   textDirection: TextDirection.ltr,
                   child: Text(
@@ -192,24 +393,29 @@ class _Bar extends StatelessWidget {
   }
 }
 
-class _AttackButton extends StatefulWidget {
-  const _AttackButton({required this.onAttack});
+class _UltimateButton extends StatefulWidget {
+  const _UltimateButton({required this.run, required this.onUltimate});
 
-  final VoidCallback onAttack;
+  final RunState run;
+  final VoidCallback onUltimate;
 
   @override
-  State<_AttackButton> createState() => _AttackButtonState();
+  State<_UltimateButton> createState() => _UltimateButtonState();
 }
 
-class _AttackButtonState extends State<_AttackButton> {
+class _UltimateButtonState extends State<_UltimateButton> {
   bool _down = false;
 
   @override
   Widget build(BuildContext context) {
+    final ready = widget.run.canUseUltimate;
+    final progress = widget.run.ultimateCooldown / RunState.maxUltimateCooldown;
+
     return GestureDetector(
       onTapDown: (_) {
+        if (!ready) return;
         setState(() => _down = true);
-        widget.onAttack();
+        widget.onUltimate();
       },
       onTapUp: (_) => setState(() => _down = false),
       onTapCancel: () => setState(() => _down = false),
@@ -217,23 +423,49 @@ class _AttackButtonState extends State<_AttackButton> {
         scale: _down ? 0.92 : 1,
         duration: const Duration(milliseconds: 90),
         child: Container(
-          width: 76,
-          height: 76,
+          width: 78,
+          height: 78,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
-            color: Palette.accent.withValues(alpha: _down ? 0.35 : 0.18),
+            color: ready
+                ? Palette.accent.withValues(alpha: _down ? 0.4 : 0.25)
+                : const Color(0x33000000),
             border: Border.all(
-              color: Palette.accent.withValues(alpha: 0.65),
-              width: 2,
+              color: ready ? Palette.accent : const Color(0x55FFFFFF),
+              width: ready ? 2.5 : 1.5,
             ),
-            boxShadow: [
-              BoxShadow(
-                color: Palette.accent.withValues(alpha: 0.15),
-                blurRadius: 18,
+            boxShadow: ready
+                ? [
+                    BoxShadow(
+                      color: Palette.accent.withValues(alpha: 0.35),
+                      blurRadius: 18,
+                    ),
+                  ]
+                : [],
+          ),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              if (!ready)
+                SizedBox(
+                  width: 78,
+                  height: 78,
+                  child: CircularProgressIndicator(
+                    value: progress,
+                    valueColor: const AlwaysStoppedAnimation<Color>(
+                      Palette.accent,
+                    ),
+                    backgroundColor: const Color(0x22FFFFFF),
+                    strokeWidth: 3,
+                  ),
+                ),
+              Icon(
+                Icons.bolt_rounded,
+                color: ready ? Palette.accent : Palette.textDim,
+                size: 34,
               ),
             ],
           ),
-          child: const Icon(Icons.gavel, color: Palette.accent, size: 30),
         ),
       ),
     );

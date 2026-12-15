@@ -4,10 +4,15 @@ import 'package:fantasy_rpg/game/rpg_game.dart';
 import 'package:flame/components.dart';
 import 'package:flame_test/flame_test.dart';
 import 'package:flutter_test/flutter_test.dart';
+
 import 'dart:ui';
 
 /// Drops an enemy at an exact offset from the player, next to it.
-Future<Enemy> _spawnNextTo(RpgGame game, Vector2 offset, {EnemyKind? kind}) async {
+Future<Enemy> _spawnNextTo(
+  RpgGame game,
+  Vector2 offset, {
+  EnemyKind? kind,
+}) async {
   final enemy = Enemy(
     kind: kind ?? EnemyKind.slime,
     position: game.player.position + offset,
@@ -20,7 +25,7 @@ Future<Enemy> _spawnNextTo(RpgGame game, Vector2 offset, {EnemyKind? kind}) asyn
 }
 
 void main() {
-  final flameTester = FlameTester(RpgGame.new);
+  final flameTester = FlameTester(() => RpgGame(autoStart: true));
 
   flameTester.testGameWidget(
     'a wave-1 slime dies from two swings',
@@ -118,11 +123,44 @@ void main() {
         game.room.collides(
           Rect.fromCenter(
             center: Offset(enemy.position.x, enemy.position.y),
-            width: enemy.radius * 2,
-            height: enemy.radius * 2,
+            width: enemy.collisionHalfSize.x * 2,
+            height: enemy.collisionHalfSize.y * 2,
           ),
         ),
         isFalse,
+      );
+    },
+  );
+
+  flameTester.testGameWidget(
+    'an enemy walks around the wall instead of grinding into it',
+    verify: (game, tester) async {
+      // Player stands outside the inner chamber, the enemy starts inside it.
+      // There is no straight line between them: the only way out is the
+      // doorway at the bottom of the chamber.
+      final enemy = Enemy(
+        kind: EnemyKind.brute,
+        position: Vector2(368, 240),
+        hpMul: 30,
+        damageMul: 1,
+      );
+      game.enemies.add(enemy);
+      await game.world.add(enemy);
+
+      final startDistance = enemy.position.distanceTo(game.player.position);
+      expect(startDistance, greaterThan(100));
+
+      var minDistance = startDistance;
+      for (var i = 0; i < 600; i++) {
+        game.update(1 / 60);
+        final d = enemy.position.distanceTo(game.player.position);
+        if (d < minDistance) minDistance = d;
+      }
+
+      expect(
+        minDistance,
+        lessThan(48),
+        reason: 'the enemy must path through the doorway, not push the wall',
       );
     },
   );

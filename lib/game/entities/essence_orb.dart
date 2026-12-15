@@ -9,12 +9,12 @@ import '../rpg_game.dart';
 /// of granting xp instantly) is what makes kills feel rewarding.
 class EssenceOrb extends PositionComponent with HasGameReference<RpgGame> {
   EssenceOrb({required Vector2 position, required this.value})
-      : super(
-          position: position,
-          size: Vector2.all(12),
-          anchor: Anchor.center,
-          priority: 20,
-        );
+    : super(
+        position: position,
+        size: Vector2.all(12),
+        anchor: Anchor.center,
+        priority: 20,
+      );
 
   final int value;
   double _age = 0;
@@ -29,10 +29,13 @@ class EssenceOrb extends PositionComponent with HasGameReference<RpgGame> {
 
     final toPlayer = game.player.position - position;
     final distance = toPlayer.length;
+    final magnetBonus = game.run.pets.pickupMagnetRange;
+    final magnetized =
+        _age > 0.18 || (magnetBonus > 0 && distance <= magnetBonus);
 
-    if (_age > 0.18 && distance > 0.001) {
+    if (magnetized && distance > 0.001) {
       // Accelerate: slow at first, then a satisfying zip into the player.
-      final speed = 120 + _age * 900;
+      final speed = 120 + _age * 900 + magnetBonus * 1.4;
       position.add(toPlayer / distance * (speed * dt));
     }
 

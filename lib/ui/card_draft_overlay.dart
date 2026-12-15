@@ -1,25 +1,22 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../core/palette.dart';
 import '../game/progression/upgrade.dart';
 import '../game/run/run_state.dart';
 
 Color rarityColor(Rarity rarity) => switch (rarity) {
-      Rarity.common => const Color(0xFFA9B0BE),
-      Rarity.rare => const Color(0xFF4FA3E8),
-      Rarity.epic => const Color(0xFFB06FE8),
-      Rarity.legendary => const Color(0xFFE3B04B),
-    };
+  Rarity.common => const Color(0xFFA9B0BE),
+  Rarity.rare => const Color(0xFF4FA3E8),
+  Rarity.epic => const Color(0xFFB06FE8),
+  Rarity.legendary => const Color(0xFFE3B04B),
+};
 
 /// The card draft. Shown on top of a frozen game while the player chooses.
 class CardDraftOverlay extends StatelessWidget {
-  const CardDraftOverlay({
-    super.key,
-    required this.run,
-    required this.onPick,
-  });
+  const CardDraftOverlay({super.key, required this.run, required this.onPick});
 
   final RunState run;
   final ValueChanged<Upgrade> onPick;
@@ -31,8 +28,8 @@ class CardDraftOverlay extends StatelessWidget {
     final title = draft.legendary
         ? 'كرت أسطوري — اختر واحدًا'
         : picks > 1
-            ? 'اختر تطويرين ($picks متبقّي)'
-            : 'اختر تطويرًا واحدًا';
+        ? 'اختر تطويرين ($picks متبقّي)'
+        : 'اختر تطويرًا واحدًا';
 
     return Directionality(
       textDirection: TextDirection.rtl,
@@ -53,21 +50,23 @@ class CardDraftOverlay extends StatelessWidget {
               const headerHeight = 64.0;
 
               final gridWidth = maxWidth - horizontalPadding;
-              final cellWidth =
-                  (gridWidth - (columns - 1) * spacing) / columns;
-              final availableHeight =
-                  constraints.maxHeight - headerHeight - 16;
-              final cellHeight = ((availableHeight - (rows - 1) * spacing) /
-                      rows)
-                  .clamp(110.0, 240.0);
+              final cellWidth = (gridWidth - (columns - 1) * spacing) / columns;
+              final availableHeight = constraints.maxHeight - headerHeight - 16;
+              final cellHeight =
+                  ((availableHeight - (rows - 1) * spacing) / rows).clamp(
+                    110.0,
+                    240.0,
+                  );
               final aspect = (cellWidth / cellHeight).clamp(0.6, 2.4);
 
               return Center(
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 980),
                   child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 18, vertical: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 18,
+                      vertical: 8,
+                    ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -75,7 +74,7 @@ class CardDraftOverlay extends StatelessWidget {
                           title,
                           textAlign: TextAlign.center,
                           style: TextStyle(
-                            fontSize: 17,
+                            fontSize: 17.sp,
                             fontWeight: FontWeight.w800,
                             letterSpacing: 0.6,
                             color: draft.legendary
@@ -87,7 +86,7 @@ class CardDraftOverlay extends StatelessWidget {
                         Text(
                           'المستوى ${run.level}  ·  الويف ${run.wave}',
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 11.sp,
                             color: Palette.textDim,
                           ),
                         ),
@@ -174,8 +173,10 @@ class _CardTileState extends State<_CardTile> {
             Row(
               children: [
                 Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
                   decoration: BoxDecoration(
                     color: color.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(6),
@@ -241,11 +242,11 @@ class _CardTileState extends State<_CardTile> {
   }
 
   static IconData _iconFor(UpgradeTag tag) => switch (tag) {
-        UpgradeTag.blade => Icons.gavel,
-        UpgradeTag.flame => Icons.local_fire_department,
-        UpgradeTag.frost => Icons.ac_unit,
-        UpgradeTag.swift => Icons.bolt,
-        UpgradeTag.vitality => Icons.favorite,
-        UpgradeTag.void_ => Icons.auto_awesome,
-      };
+    UpgradeTag.blade => Icons.gavel,
+    UpgradeTag.flame => Icons.local_fire_department,
+    UpgradeTag.frost => Icons.ac_unit,
+    UpgradeTag.swift => Icons.bolt,
+    UpgradeTag.vitality => Icons.favorite,
+    UpgradeTag.void_ => Icons.auto_awesome,
+  };
 }

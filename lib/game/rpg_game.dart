@@ -6,13 +6,27 @@ import 'package:flame/events.dart';
 import 'package:flame/game.dart';
 
 import '../core/palette.dart';
+import '../core/save_manager.dart';
+import '../app/shaders/lighting_overlay.dart';
+import '../entities/boss.dart';
+import '../entities/player.dart' show PetBolt, PetCompanion;
+import 'entities/arrow.dart';
+import 'entities/chest.dart';
 import 'entities/enemy.dart';
 import 'entities/essence_orb.dart';
+import 'entities/fireball.dart';
+import 'entities/knight_clone.dart';
+import 'entities/orbit_blades.dart';
 import 'entities/player.dart';
+import 'entities/seeker_bolt.dart';
+import 'entities/tornado.dart';
+import 'fx/effects.dart';
+import 'progression/abilities.dart';
 import 'progression/upgrade.dart';
 import 'progression/upgrade_pool.dart';
 import 'run/run_state.dart';
 import 'run/wave_director.dart';
+import 'world/pathfinder.dart';
 import 'world/room.dart';
 
 /// Root of the game: owns the arena, the run state and the wave loop.
@@ -21,7 +35,11 @@ import 'world/room.dart';
 /// handful of actions that UI needs (`playerAttack`, `pickUpgrade`,
 /// `restartRun`).
 class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
-  RpgGame();
+  RpgGame({bool autoStart = false}) {
+    if (autoStart) {
+      run.startGame();
+    }
+  }
 
   static const double _visibleWorldHeight = 320;
   static const double _cameraStiffness = 10;
@@ -32,6 +50,7 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
   final List<Enemy> enemies = <Enemy>[];
 
   late final Room room;
+  late final PathFinder pathFinder;
   late final Player player;
   late final WaveDirector waves;
 
@@ -39,6 +58,13 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
   JoystickComponent get joystick => _joystick!;
 
   bool _pausedForDraft = false;
+
+  // Camera shake, driven by impacts rather than physics.
+  double _shakeTime = 0;
+  double _shakeDuration = 0;
+  double _shakeStrength = 0;
+  final Vector2 _cameraFocus = Vector2.zero();
+  double _seekerCooldown = 0;
 
   @override
   Color backgroundColor() => Palette.bg;
@@ -49,6 +75,7 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
 
     room = Room();
     await world.add(room);
+    pathFinder = PathFinder(room);
 
     _joystick = JoystickComponent(
       knob: CircleComponent(
@@ -70,13 +97,35 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
 
     player = Player(position: room.playerSpawn);
     await world.add(player);
+    await world.add(OrbitBlades());
+    await world.add(PetCompanion(position: player.position.clone()));
+
+    // Screen-space torch light + vignette (dart:ui radial shader).
+    initScreenShaders();
 
     waves = WaveDirector(this);
     waves.start();
 
     _updateZoom();
     _snapCameraToPlayer();
+    pauseEngine();
   }
+
+  /// Adds the screen-space lighting shader once (idempotent).
+  ///
+  /// Called from `onLoad` and exposed so [GameEngine] can re-attach it after a
+  /// hot reload or a screen rebuild without duplicating the overlay.
+  void initScreenShaders() {
+    if (_lighting?.isMounted ?? false) return;
+    final overlay = LightingOverlay();
+    _lighting = overlay;
+    camera.viewport.add(overlay);
+  }
+
+  /// Public wrapper used by [GameEngine] right before a run starts.
+  void snapCameraToPlayer() => _snapCameraToPlayer();
+
+  LightingOverlay? _lighting;
 
   @override
   void onGameResize(Vector2 size) {
@@ -90,11 +139,24 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
     super.update(dt);
     _followPlayer(dt);
 
-    if (run.gameOver) return;
+    if (!run.hasStarted || run.gameOver || run.gameWon) return;
     run.tickRegen(dt);
+    run.tickUltimate(dt);
+    run.tickCombat(dt);
     waves.update(dt);
 
-    if (run.pendingLevelUps > 0 && !run.isDrafting) {
+    if (run.has(AbilityKind.seeker)) {
+      _seekerCooldown -= dt;
+      if (_seekerCooldown <= 0) {
+        _seekerCooldown = run.seekerInterval;
+        spawnSeekerBolt(player.position, run.attackDamage * 0.75);
+      }
+    }
+
+    if (run.pendingLevelUps > 0 &&
+        !run.isDrafting &&
+        !run.gameOver &&
+        !run.gameWon) {
       _openDraft();
     }
   }
@@ -102,6 +164,103 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
   // --- Actions used by the UI ----------------------------------------------
 
   void playerAttack() => player.tryAttack();
+
+  void playerDodge() => player.tryDodge();
+
+  void useUltimate() {
+    if (!run.canUseUltimate || run.gameOver || run.gameWon) return;
+    run.triggerUltimate();
+
+    final hero = run.selectedHero;
+
+    switch (hero.id) {
+      case 'alex':
+        // Alex: 2 Homing Tornadoes lasting 3 seconds
+        addShake(5.0, 0.35);
+        world.add(
+          Tornado(
+            position: player.position + Vector2(-20, -10),
+            damage: run.attackDamage * 1.6,
+            lifetime: 3.0,
+          ),
+        );
+        world.add(
+          Tornado(
+            position: player.position + Vector2(20, -10),
+            damage: run.attackDamage * 1.6,
+            lifetime: 3.0,
+          ),
+        );
+        break;
+
+      case 'arthur':
+        // Arthur: Summon 3 Knight Clones lasting 3 seconds
+        addShake(5.0, 0.35);
+        world.add(
+          Shockwave(
+            at: player.position.clone(),
+            radius: 140,
+            color: const Color(0xFFD4A017),
+            width: 5,
+          ),
+        );
+        for (var i = 0; i < 3; i++) {
+          world.add(
+            KnightClone(
+              position: player.position.clone(),
+              damage: run.attackDamage,
+              index: i,
+              lifetime: 3.0,
+            ),
+          );
+        }
+        break;
+
+      case 'steve':
+      default:
+        // Steve: Blade Tempest - Gold Shockwave + Massive Blade Strike & Knockback
+        world.add(
+          Shockwave(
+            at: player.position.clone(),
+            radius: 160,
+            color: Palette.accent,
+            width: 6,
+          ),
+        );
+        addShake(6.5, 0.45);
+        final damage = run.attackDamage * 3.5;
+        for (final enemy in List<Enemy>.of(enemies)) {
+          if (!enemy.isAlive) continue;
+          final dist = enemy.position.distanceTo(player.position);
+          if (dist <= 180) {
+            final toEnemy = enemy.position - player.position;
+            final knockDir = toEnemy.length2 > 0.001
+                ? toEnemy.normalized()
+                : Vector2(1, 0);
+            enemy.takeDamage(damage, knockback: knockDir * 150);
+            spawnHitSpark(enemy.position, Palette.accent);
+          }
+        }
+        break;
+    }
+  }
+
+  void spawnChest() {
+    for (var i = 0; i < 20; i++) {
+      final col = 3 + _random.nextInt(room.cols - 6);
+      final row = 3 + _random.nextInt(room.rows - 6);
+      if (!room.isSolidCell(col, row)) {
+        final pos = room.tileCenter(col, row);
+        world.add(Chest(position: pos));
+        break;
+      }
+    }
+  }
+
+  void triggerVictory() {
+    run.triggerVictory();
+    pauseEngine();
+  }
 
   void pickUpgrade(Upgrade upgrade) {
     final draft = run.draft;
@@ -123,18 +282,91 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
     }
   }
 
-  void restartRun() {
+  void startGame() {
+    run.startGame();
+    waves.start();
+    _snapCameraToPlayer();
+    resumeEngine();
+  }
+
+  void pauseRun() {
+    if (!run.hasStarted || run.gameOver || run.gameWon) return;
+    run.pause();
+    pauseEngine();
+  }
+
+  void resumeRun() {
+    run.resume();
+    resumeEngine();
+  }
+
+  void _clearRunEntities() {
     for (final enemy in List<Enemy>.of(enemies)) {
       enemy.removeFromParent();
     }
     enemies.clear();
-    for (final orb in world.children.whereType<EssenceOrb>().toList()) {
-      orb.removeFromParent();
+
+    for (final component in world.children.toList()) {
+      if (component is Enemy ||
+          component is BossBulletHell ||
+          component is BossProjectile ||
+          component is EssenceOrb ||
+          component is Chest ||
+          component is Fireball ||
+          component is Arrow ||
+          component is Tornado ||
+          component is KnightClone ||
+          component is SeekerBolt ||
+          component is PetBolt ||
+          component is DamageText ||
+          component is HitSpark ||
+          component is LightningArc ||
+          component is Shockwave ||
+          component is DeathPuff) {
+        component.removeFromParent();
+      }
     }
 
-    run.reset();
+    _shakeTime = 0;
+    _shakeDuration = 0;
+    _shakeStrength = 0;
+    _seekerCooldown = 0;
+  }
+
+  void _resetPlayerAndCompanion() {
     player.position.setFrom(room.playerSpawn);
     player.restoreAfterRun();
+    for (final pet in world.children.whereType<PetCompanion>()) {
+      pet.position.setFrom(player.position);
+    }
+  }
+
+  void returnToMainMenu() {
+    _clearRunEntities();
+    run.abandonRun();
+    run.reset();
+    _resetPlayerAndCompanion();
+    _pausedForDraft = false;
+    _snapCameraToPlayer();
+    pauseEngine();
+  }
+
+  void restartRun() {
+    _clearRunEntities();
+    run.abandonRun();
+    run.reset();
+    _resetPlayerAndCompanion();
+    _pausedForDraft = false;
+    run.startGame();
+    waves.start();
+    _snapCameraToPlayer();
+    resumeEngine();
+  }
+
+  void startStage2() {
+    _clearRunEntities();
+    run.goToStage2();
+    _resetPlayerAndCompanion();
     _pausedForDraft = false;
     waves.start();
     _snapCameraToPlayer();
@@ -153,6 +385,29 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
     );
     // Everything maxed out: never pause on an empty card screen.
     if (offer.picksLeft <= 0 || offer.choices.isEmpty) return;
+
+    run.setDraft(offer);
+    pauseEngine();
+    _pausedForDraft = true;
+  }
+
+  /// Opens a treasure chest draft: 1 pick from 3 Epic cards (with fallback).
+  void openChestDraft() {
+    if (run.gameOver || run.gameWon) return;
+    final offer = _pool.rollEpicChest(taken: run.taken);
+    if (offer.picksLeft <= 0 || offer.choices.isEmpty) {
+      run.addBonusCoins(25);
+      run.heal(40);
+      world.add(
+        DamageText(
+          at: player.position + Vector2(0, -18),
+          text: '+25',
+          color: const Color(0xFFE3B04B),
+          pixel: 2.2,
+        ),
+      );
+      return;
+    }
 
     run.setDraft(offer);
     pauseEngine();
@@ -180,6 +435,11 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
     );
     enemies.add(enemy);
     world.add(enemy);
+
+    // Bosses get a bullet-hell layer on top of their melee chase.
+    if (kind == EnemyKind.boss) {
+      world.add(BossBulletHell(boss: enemy));
+    }
   }
 
   /// Drops an enemy that cannot path to the player somewhere closer, so a
@@ -188,15 +448,16 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
     for (var attempt = 0; attempt < 40; attempt++) {
       final angle = _random.nextDouble() * math.pi * 2;
       final distance = 150 + _random.nextDouble() * 90;
-      final candidate = player.position +
+      final candidate =
+          player.position +
           Vector2(math.cos(angle), math.sin(angle)) * distance;
       if (candidate.x < Room.tileSize || candidate.y < Room.tileSize) continue;
       if (candidate.x > room.mapSize.x - Room.tileSize) continue;
       if (candidate.y > room.mapSize.y - Room.tileSize) continue;
       final box = Rect.fromCenter(
         center: Offset(candidate.x, candidate.y),
-        width: enemy.radius * 2,
-        height: enemy.radius * 2,
+        width: enemy.collisionHalfSize.x * 2,
+        height: enemy.collisionHalfSize.y * 2,
       );
       if (room.collides(box)) continue;
       enemy.position.setFrom(candidate);
@@ -204,21 +465,162 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
     }
   }
 
-  void onEnemyKilled(Enemy enemy) {    enemies.remove(enemy);
-    run.addKill();
+  void onEnemyKilled(Enemy enemy) {
+    enemies.remove(enemy);
+    run.addKill(isBoss: enemy.kind == EnemyKind.boss);
+
+    spawnDeathPuff(enemy.position, enemy.blueprint.color, enemy.radius);
+    if (enemy.kind == EnemyKind.boss) {
+      addShake(7, 0.45);
+      spawnShockwave(
+        enemy.position,
+        radius: 150,
+        color: const Color(0xFFFFD84D),
+        lifetime: 0.6,
+      );
+      // Boss reward: a permanent (for this run) relic. If everything has been
+      // collected already, fall back to a heal so the kill still pays out.
+      final relic = run.relics.grantRandom(_random);
+      if (relic != null) {
+        run.applyRelic(relic);
+        spawnShockwave(
+          player.position,
+          radius: 120,
+          color: Color(relic.colorValue),
+          lifetime: 0.55,
+        );
+      } else {
+        run.heal(30);
+      }
+    } else {
+      addShake(1.6, 0.12);
+    }
+
+    // Inferno synergy: a burning corpse sets its neighbours alight.
+    if (run.has(AbilityKind.inferno) && enemy.isBurning) {
+      spawnShockwave(
+        enemy.position,
+        radius: 96,
+        color: const Color(0xFFFF7A33),
+        lifetime: 0.4,
+      );
+      for (final other in enemies) {
+        if (!other.isAlive) continue;
+        if (other.position.distanceTo(enemy.position) > 110) continue;
+        other.applyBurn(dps: run.burnDps, duration: run.burnDuration);
+      }
+    }
+
     final value = switch (enemy.kind) {
       EnemyKind.boss => 12,
       EnemyKind.brute => 3,
+      EnemyKind.caster => 3,
       EnemyKind.wisp => 2,
       EnemyKind.slime => 2,
     };
     world.add(EssenceOrb(position: enemy.position.clone(), value: value));
   }
 
+  // --- Effects -------------------------------------------------------------
+
+  void spawnDamageText(Vector2 at, double amount, {bool crit = false}) {
+    final text = crit ? '${amount.round()}!' : '${amount.round()}';
+    world.add(
+      DamageText(
+        at: at + Vector2(0, -16),
+        text: text,
+        color: crit ? const Color(0xFFFFD84D) : const Color(0xFFF4F1FF),
+        pixel: crit ? 2.5 : 1.9,
+      ),
+    );
+  }
+
+  void spawnHitSpark(Vector2 at, Color color) {
+    world.add(HitSpark(at: at.clone(), color: color));
+  }
+
+  void spawnLightning(Vector2 from, Vector2 to) {
+    world.add(LightningArc(from: from.clone(), to: to.clone()));
+  }
+
+  void spawnShockwave(
+    Vector2 at, {
+    required double radius,
+    required Color color,
+    double lifetime = 0.42,
+  }) {
+    world.add(
+      Shockwave(
+        at: at.clone(),
+        radius: radius,
+        color: color,
+        lifetime: lifetime,
+      ),
+    );
+  }
+
+  void spawnDeathPuff(Vector2 at, Color color, double radius) {
+    world.add(DeathPuff(at: at.clone(), color: color, radius: radius));
+  }
+
+  void spawnSeekerBolt(Vector2 at, double damage) {
+    world.add(SeekerBolt(position: at.clone(), damage: damage));
+  }
+
+  void addShake(double strength, [double duration = 0.2]) {
+    if (!SaveManager.screenShakeEnabled) return;
+    if (strength <= _shakeStrength && _shakeTime > 0) return;
+    _shakeStrength = strength;
+    _shakeTime = duration;
+    _shakeDuration = math.max(duration, 0.001);
+  }
+
+  /// Closest living enemy, optionally limited in range or filtered out.
+  Enemy? nearestEnemyTo(
+    Vector2 point, {
+    double maxDistance = double.infinity,
+    Set<Enemy>? exclude,
+  }) {
+    Enemy? best;
+    var bestDistance = maxDistance;
+    for (final enemy in enemies) {
+      if (!enemy.isAlive) continue;
+      if (exclude != null && exclude.contains(enemy)) continue;
+      final distance = enemy.position.distanceTo(point);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = enemy;
+      }
+    }
+    return best;
+  }
+
   void onPlayerHit(double damage, {required Vector2 from}) {
     if (run.gameOver || player.isInvulnerable) return;
     run.damagePlayer(damage);
     player.onHurt(from);
+
+    if (run.has(AbilityKind.thorns)) {
+      Enemy? attacker;
+      var bestDist = double.infinity;
+      for (final enemy in enemies) {
+        if (!enemy.isAlive) continue;
+        final d = enemy.position.distanceTo(from);
+        if (d < bestDist) {
+          bestDist = d;
+          attacker = enemy;
+        }
+      }
+      if (attacker != null && bestDist < 80) {
+        final toAttacker = attacker.position - player.position;
+        final knockDir = toAttacker.length2 > 0.001
+            ? toAttacker.normalized()
+            : Vector2(1, 0);
+        attacker.takeDamage(run.thornsDamage, knockback: knockDir * 120);
+        spawnHitSpark(attacker.position, const Color(0xFFFF6B6B));
+      }
+    }
+
     if (run.gameOver) {
       pauseEngine();
     }
@@ -255,14 +657,36 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
   }
 
   void _snapCameraToPlayer() {
-    camera.viewfinder.position = _desiredCameraPosition();
+    _cameraFocus.setFrom(_desiredCameraPosition());
+    camera.viewfinder.position = _cameraFocus.clone();
   }
 
   void _followPlayer(double dt) {
     final target = _desiredCameraPosition();
-    final current = camera.viewfinder.position;
     final t = 1 - math.exp(-_cameraStiffness * dt);
-    camera.viewfinder.position = current + (target - current) * t;
+    _cameraFocus.add((target - _cameraFocus) * t);
+
+    if (_shakeTime > 0 && SaveManager.screenShakeEnabled) {
+      _shakeTime = math.max(0, _shakeTime - dt);
+      final decay = (_shakeTime / math.max(_shakeDuration, 0.001)).clamp(
+        0.0,
+        1.0,
+      );
+      final amp = _shakeStrength * decay;
+      final ox = (_random.nextDouble() * 2 - 1) * amp;
+      final oy = (_random.nextDouble() * 2 - 1) * amp;
+      camera.viewfinder.position = Vector2(
+        _cameraFocus.x + ox,
+        _cameraFocus.y + oy,
+      );
+      if (_shakeTime <= 0) {
+        _shakeStrength = 0;
+      }
+    } else {
+      _shakeTime = 0;
+      _shakeStrength = 0;
+      camera.viewfinder.position = _cameraFocus.clone();
+    }
   }
 
   Vector2 _findSpawnPoint() {

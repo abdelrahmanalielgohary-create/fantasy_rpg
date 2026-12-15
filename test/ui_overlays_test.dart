@@ -4,19 +4,27 @@ import 'package:fantasy_rpg/game/run/run_state.dart';
 import 'package:fantasy_rpg/ui/card_draft_overlay.dart';
 import 'package:fantasy_rpg/ui/game_over_overlay.dart';
 import 'package:fantasy_rpg/ui/hud_overlay.dart';
+import 'package:fantasy_rpg/ui/pause_overlay.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Future<void> _pump(WidgetTester tester, Widget child, Size size) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  await tester.pumpWidget(MaterialApp(home: Scaffold(body: child)));
+  await tester.pumpWidget(
+    ScreenUtilInit(
+      designSize: const Size(1280, 720),
+      builder: (context, _) => MaterialApp(home: Scaffold(body: child)),
+    ),
+  );
 }
 
 void main() {
-  testWidgets('draft renders every offered card and reports the pick',
-      (tester) async {
+  testWidgets('draft renders every offered card and reports the pick', (
+    tester,
+  ) async {
     final run = RunState();
     run.beginWave(3);
     final offer = UpgradePool().roll(
@@ -64,7 +72,9 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('draft fits a phone in landscape without clipping', (tester) async {
+  testWidgets('draft fits a phone in landscape without clipping', (
+    tester,
+  ) async {
     final run = RunState();
     run.beginWave(4);
     run.setDraft(
@@ -89,11 +99,43 @@ void main() {
 
     await _pump(
       tester,
-      HudOverlay(run: run, onAttack: () {}),
+      HudOverlay(
+        run: run,
+        dodgeCharge: ValueNotifier<double>(0),
+        onUltimate: () {},
+        onPause: () {},
+        onDodge: () {},
+      ),
       const Size(740, 360),
     );
 
     expect(find.text('${run.wave}'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('pause overlay shows the coins kept when quitting', (
+    tester,
+  ) async {
+    final run = RunState(loadSaved: false)
+      ..reset()
+      ..startGame();
+    run.addKill();
+    run.addKill();
+    run.pause();
+
+    await _pump(
+      tester,
+      PauseOverlay(
+        run: run,
+        onResume: () {},
+        onRestart: () {},
+        onMainMenu: () {},
+      ),
+      const Size(740, 360),
+    );
+
+    expect(find.textContaining('عملات بتتحفظ'), findsOneWidget);
+    expect(find.textContaining('+'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 
@@ -104,7 +146,7 @@ void main() {
 
     await _pump(
       tester,
-      GameOverOverlay(run: run, onRestart: () {}),
+      GameOverOverlay(run: run, onRestart: () {}, onMainMenu: () {}),
       const Size(960, 540),
     );
 

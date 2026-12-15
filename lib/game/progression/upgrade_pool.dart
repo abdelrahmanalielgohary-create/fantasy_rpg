@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'abilities.dart';
 import 'upgrade.dart';
 
 /// All cards in the game, with their draft weights per rarity.
@@ -115,6 +116,45 @@ class UpgradePool {
       mods: StatMods(damagePct: 0.18, lifestealPct: 0.04),
     ),
     Upgrade(
+      id: 'ember_edge',
+      title: 'لهب الجمر',
+      description: '+10% ضرر · الضربات تشعل الوحوش',
+      rarity: Rarity.rare,
+      tag: UpgradeTag.flame,
+      ability: AbilityKind.burn,
+      maxStacks: 2,
+      mods: StatMods(damagePct: 0.10),
+    ),
+    Upgrade(
+      id: 'frost_touch',
+      title: 'لمسة الصقيع',
+      description: 'الضربات تبطّئ الوحوش 45%',
+      rarity: Rarity.rare,
+      tag: UpgradeTag.frost,
+      ability: AbilityKind.chill,
+      maxStacks: 1,
+      mods: StatMods(maxHpFlat: 15),
+    ),
+    Upgrade(
+      id: 'thorn_mail',
+      title: 'درع الأشواك',
+      description: 'أي وحش يلمسك بياخد ضرر · +20 صحة',
+      rarity: Rarity.rare,
+      tag: UpgradeTag.vitality,
+      ability: AbilityKind.thorns,
+      maxStacks: 2,
+      mods: StatMods(maxHpFlat: 20),
+    ),
+    Upgrade(
+      id: 'chain_lightning',
+      title: 'برق متسلسل',
+      description: 'الضربة تنط لعدو تاني بـ60% ضرر',
+      rarity: Rarity.rare,
+      tag: UpgradeTag.void_,
+      ability: AbilityKind.chain,
+      maxStacks: 2,
+    ),
+    Upgrade(
       id: 'wind_runner',
       title: 'عدّاء الريح',
       description: '+16% سرعة حركة',
@@ -134,6 +174,34 @@ class UpgradePool {
     ),
 
     // --- Epic -----------------------------------------------------------
+    Upgrade(
+      id: 'whirl_blade',
+      title: 'دائرة النصل',
+      description: '+15% ضرر · الضربة بتحطم حواليك 360°',
+      rarity: Rarity.epic,
+      tag: UpgradeTag.blade,
+      ability: AbilityKind.cleave,
+      maxStacks: 1,
+      mods: StatMods(damagePct: 0.15),
+    ),
+    Upgrade(
+      id: 'star_shard',
+      title: 'شظية نجمية',
+      description: 'بتطلق شظية بتتبع الوحوش كل ثانية',
+      rarity: Rarity.epic,
+      tag: UpgradeTag.void_,
+      ability: AbilityKind.seeker,
+      maxStacks: 1,
+    ),
+    Upgrade(
+      id: 'orbiting_blades',
+      title: 'نصال دائرية',
+      description: 'نصل بيلف حواليك ويقطع أي حد يقرب',
+      rarity: Rarity.epic,
+      tag: UpgradeTag.blade,
+      ability: AbilityKind.orbit,
+      maxStacks: 2,
+    ),
     Upgrade(
       id: 'dusk_blade',
       title: 'نصل الشفق',
@@ -169,6 +237,24 @@ class UpgradePool {
       tag: UpgradeTag.void_,
       maxStacks: 2,
       mods: StatMods(damagePct: 0.45, lifestealPct: 0.10),
+    ),
+    Upgrade(
+      id: 'vampiric_edge',
+      title: 'نصل مصاص الدماء',
+      description: '+20% ضرر و +7% امتصاص حياة',
+      rarity: Rarity.epic,
+      tag: UpgradeTag.vitality,
+      maxStacks: 2,
+      mods: StatMods(damagePct: 0.20, lifestealPct: 0.07),
+    ),
+    Upgrade(
+      id: 'lightning_heart',
+      title: 'قلب البرق',
+      description: '+22% سرعة هجوم و +8% حاسمة',
+      rarity: Rarity.epic,
+      tag: UpgradeTag.swift,
+      maxStacks: 2,
+      mods: StatMods(attackSpeedPct: 0.22, critChance: 0.08),
     ),
 
     // --- Legendary ------------------------------------------------------
@@ -212,6 +298,44 @@ class UpgradePool {
       tag: UpgradeTag.frost,
       mods: StatMods(damagePct: 0.40, maxHpFlat: 30),
     ),
+    Upgrade(
+      id: 'nova_core',
+      title: 'نواة الانفجار',
+      description: '+30% ضرر · كل 5 ضربات تطلق موجة تدمير',
+      rarity: Rarity.legendary,
+      tag: UpgradeTag.flame,
+      ability: AbilityKind.nova,
+      mods: StatMods(damagePct: 0.30),
+    ),
+
+    // --- Synergies (only offered once both tags are owned) --------------
+    Upgrade(
+      id: 'synergy_inferno',
+      title: 'جحيم',
+      description: 'الوحش المشتعل ينشر النار على اللي حواليه لما يموت',
+      rarity: Rarity.epic,
+      tag: UpgradeTag.flame,
+      ability: AbilityKind.inferno,
+      requiresTags: [UpgradeTag.flame, UpgradeTag.blade],
+    ),
+    Upgrade(
+      id: 'synergy_shatter',
+      title: 'تحطيم',
+      description: 'الوحوش المتجمدة بتاخد +30% ضرر',
+      rarity: Rarity.epic,
+      tag: UpgradeTag.frost,
+      ability: AbilityKind.shatter,
+      requiresTags: [UpgradeTag.frost, UpgradeTag.swift],
+    ),
+    Upgrade(
+      id: 'synergy_storm',
+      title: 'عاصفة',
+      description: 'البرق يقفز 3 مرات والشظايا تنطلق أسرع',
+      rarity: Rarity.epic,
+      tag: UpgradeTag.void_,
+      ability: AbilityKind.storm,
+      requiresTags: [UpgradeTag.void_, UpgradeTag.swift],
+    ),
   ];
 
   /// Rarity weights by player level. Legendary never shows up in a normal
@@ -226,9 +350,18 @@ class UpgradePool {
     return const [(Rarity.common, 30), (Rarity.rare, 36), (Rarity.epic, 34)];
   }
 
+  /// Tags the player already owns at least one card of.
+  static Set<UpgradeTag> ownedTags(Map<String, int> taken) {
+    final tags = <UpgradeTag>{};
+    for (final upgrade in all) {
+      if ((taken[upgrade.id] ?? 0) > 0) tags.add(upgrade.tag);
+    }
+    return tags;
+  }
+
   /// Builds the next draft. `taken` maps card id -> stacks already owned.
   ///
-  /// * normal draft: 6 cards, pick 2
+  /// * normal draft: 6 cards, pick 2 (at least 2 of them change gameplay)
   /// * milestone draft (every 5 levels): 3 legendary cards, pick 1
   DraftOffer roll({
     required int level,
@@ -252,17 +385,33 @@ class UpgradePool {
       }
     }
 
-    final choices = <Upgrade>[];
+    final owned = ownedTags(taken);
     final candidates = <Upgrade, int>{};
     final weights = weightsForLevel(level);
 
     for (final u in all) {
       if (u.rarity == Rarity.legendary) continue;
       if ((taken[u.id] ?? 0) >= u.maxStacks) continue;
+      if (!u.requiresTags.every(owned.contains)) continue;
       final weight = weights
           .firstWhere((w) => w.$1 == u.rarity, orElse: () => (u.rarity, 0))
           .$2;
       if (weight > 0) candidates[u] = weight;
+    }
+
+    final choices = <Upgrade>[];
+
+    // Ability cards are what make a run feel different, so reserve slots for
+    // them instead of leaving it to the rarity dice.
+    final special = <Upgrade, int>{
+      for (final entry in candidates.entries)
+        if (entry.key.isAbility || entry.key.isSynergy) entry.key: entry.value,
+    };
+    while (choices.length < 2 && special.isNotEmpty) {
+      final pick = _weightedPick(special);
+      special.remove(pick);
+      candidates.remove(pick);
+      choices.add(pick);
     }
 
     while (choices.length < 6 && candidates.isNotEmpty) {
@@ -276,7 +425,48 @@ class UpgradePool {
       return DraftOffer(choices: const [], picksLeft: 0);
     }
 
+    choices.shuffle(_random);
     return DraftOffer(choices: choices, picksLeft: min(2, choices.length));
+  }
+
+  /// Treasure chest draft: 3 Epic skill/upgrade cards, pick 1.
+  /// Prioritizes ability/synergy Epic cards when available and falls back to
+  /// Rare cards if every Epic card has already been maxed out.
+  DraftOffer rollEpicChest({required Map<String, int> taken}) {
+    final owned = ownedTags(taken);
+    final epics = all
+        .where((u) => u.rarity == Rarity.epic)
+        .where((u) => (taken[u.id] ?? 0) < u.maxStacks)
+        .where((u) => u.requiresTags.every(owned.contains))
+        .toList();
+
+    final abilityEpics = epics.where((u) => u.isAbility || u.isSynergy).toList()
+      ..shuffle(_random);
+    final statEpics = epics.where((u) => !u.isAbility && !u.isSynergy).toList()
+      ..shuffle(_random);
+
+    final choices = <Upgrade>[...abilityEpics.take(3)];
+    for (final card in statEpics) {
+      if (choices.length >= 3) break;
+      choices.add(card);
+    }
+
+    if (choices.isEmpty) {
+      final rares =
+          all
+              .where((u) => u.rarity == Rarity.rare)
+              .where((u) => (taken[u.id] ?? 0) < u.maxStacks)
+              .toList()
+            ..shuffle(_random);
+      choices.addAll(rares.take(3));
+    }
+
+    if (choices.isEmpty) {
+      return DraftOffer(choices: const [], picksLeft: 0, epicChest: true);
+    }
+
+    choices.shuffle(_random);
+    return DraftOffer(choices: choices, picksLeft: 1, epicChest: true);
   }
 
   Upgrade _weightedPick(Map<Upgrade, int> candidates) {

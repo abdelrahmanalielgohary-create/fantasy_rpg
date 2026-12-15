@@ -6,11 +6,7 @@ void main() {
   group('UpgradePool drafts', () {
     test('normal draft offers six cards and two picks', () {
       final pool = UpgradePool();
-      final offer = pool.roll(
-        level: 1,
-        taken: const {},
-        milestone: false,
-      );
+      final offer = pool.roll(level: 1, taken: const {}, milestone: false);
 
       expect(offer.legendary, isFalse);
       expect(offer.choices.length, 6);
@@ -25,11 +21,7 @@ void main() {
 
     test('milestone draft offers three legendary cards and one pick', () {
       final pool = UpgradePool();
-      final offer = pool.roll(
-        level: 5,
-        taken: const {},
-        milestone: true,
-      );
+      final offer = pool.roll(level: 5, taken: const {}, milestone: true);
 
       expect(offer.legendary, isTrue);
       expect(offer.choices.length, 3);
@@ -50,19 +42,22 @@ void main() {
       expect(offer.picksLeft, 0, reason: 'nothing to pick means no soft lock');
     });
 
-    test('milestone falls back to a normal draft once all legendaries are owned', () {
-      final pool = UpgradePool();
-      final taken = <String, int>{
-        for (final u in UpgradePool.all)
-          if (u.rarity == Rarity.legendary) u.id: u.maxStacks,
-      };
+    test(
+      'milestone falls back to a normal draft once all legendaries are owned',
+      () {
+        final pool = UpgradePool();
+        final taken = <String, int>{
+          for (final u in UpgradePool.all)
+            if (u.rarity == Rarity.legendary) u.id: u.maxStacks,
+        };
 
-      final offer = pool.roll(level: 25, taken: taken, milestone: true);
+        final offer = pool.roll(level: 25, taken: taken, milestone: true);
 
-      expect(offer.legendary, isFalse);
-      expect(offer.choices, isNotEmpty);
-      expect(offer.picksLeft, greaterThan(0));
-    });
+        expect(offer.legendary, isFalse);
+        expect(offer.choices, isNotEmpty);
+        expect(offer.picksLeft, greaterThan(0));
+      },
+    );
 
     test('rarity weights shift toward epic as the level grows', () {
       final early = UpgradePool.weightsForLevel(1);

@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flame/components.dart';
@@ -16,7 +17,9 @@ import '../../core/palette.dart';
 ///   `.` walkable floor
 ///   `p` player spawn (walkable)
 ///   `~` water / non-walkable decoration
-class Room extends PositionComponent {
+import '../rpg_game.dart';
+
+class Room extends PositionComponent with HasGameReference<RpgGame> {
   Room() : super(priority: -1000);
 
   static const double tileSize = 32;
@@ -48,8 +51,7 @@ class Room extends PositionComponent {
   int get cols => _layout.first.length;
   int get rows => _layout.length;
 
-  Vector2 get mapSize =>
-      Vector2(cols * tileSize, rows * tileSize);
+  Vector2 get mapSize => Vector2(cols * tileSize, rows * tileSize);
 
   Rect get bounds => Rect.fromLTWH(0, 0, mapSize.x, mapSize.y);
 
@@ -92,6 +94,41 @@ class Room extends PositionComponent {
     return false;
   }
 
+  int colAt(double x) => (x / tileSize).floor().clamp(0, cols - 1);
+  int rowAt(double y) => (y / tileSize).floor().clamp(0, rows - 1);
+
+  Vector2 tileCenter(int col, int row) =>
+      Vector2((col + 0.5) * tileSize, (row + 0.5) * tileSize);
+
+  /// Walks the segment [a]..[b] in small steps and reports whether a body of
+  /// [halfWidth]x[halfHeight] could travel it without touching a solid cell.
+  ///
+  /// Used by enemies to decide between "run straight at the player" and
+  /// "give up and follow a real path around the wall".
+  bool hasLineOfSight(
+    Vector2 a,
+    Vector2 b, {
+    double halfWidth = 9,
+    double halfHeight = 9,
+  }) {
+    final dx = b.x - a.x;
+    final dy = b.y - a.y;
+    final distance = math.sqrt(dx * dx + dy * dy);
+    if (distance < 0.001) return true;
+
+    final steps = (distance / 8).ceil();
+    for (var i = 1; i <= steps; i++) {
+      final t = i / steps;
+      final box = Rect.fromCenter(
+        center: Offset(a.x + dx * t, a.y + dy * t),
+        width: halfWidth * 2,
+        height: halfHeight * 2,
+      );
+      if (collides(box)) return false;
+    }
+    return true;
+  }
+
   /// Throws if any row has a different width than the first one.
   static void validateLayout() {
     final width = _layout.first.length;
@@ -106,25 +143,38 @@ class Room extends PositionComponent {
 
   // --- Rendering -----------------------------------------------------------
 
-  final _floorA = Paint()..color = Palette.floorA;
-  final _floorB = Paint()..color = Palette.floorB;
-  final _wallPaint = Paint()..color = Palette.wall;
-  final _wallTopPaint = Paint()..color = Palette.wallTop;
-  final _wallShadowPaint = Paint()..color = Palette.wallShadow;
-
   @override
   void render(Canvas canvas) {
     final size = mapSize;
+    final isForest = game.run.stage == 2;
+
+    final floorEdgeColor = isForest
+        ? const Color(0xFF0F2210)
+        : Palette.floorEdge;
+    final floorAColor = isForest ? const Color(0xFF1E3A20) : Palette.floorA;
+    final floorBColor = isForest ? const Color(0xFF162E18) : Palette.floorB;
+    final wallColor = isForest ? const Color(0xFF4A3525) : Palette.wall;
+    final wallTopColor = isForest ? const Color(0xFF2E6E38) : Palette.wallTop;
+    final wallShadowColor = isForest
+        ? const Color(0xFF121F14)
+        : Palette.wallShadow;
+
+    final floorAPaint = Paint()..color = floorAColor;
+    final floorBPaint = Paint()..color = floorBColor;
+    final wallPaint = Paint()..color = wallColor;
+    final wallTopPaint = Paint()..color = wallTopColor;
+    final wallShadowPaint = Paint()..color = wallShadowColor;
+
     canvas.drawRect(
       Rect.fromLTWH(0, 0, size.x, size.y),
-      Paint()..color = Palette.floorEdge,
+      Paint()..color = floorEdgeColor,
     );
 
     // Floor checkerboard.
     for (var row = 0; row < rows; row++) {
       for (var col = 0; col < cols; col++) {
         if (isSolidCell(col, row)) continue;
-        final paint = (row + col).isEven ? _floorA : _floorB;
+        final paint = (row + col).isEven ? floorAPaint : floorBPaint;
         canvas.drawRect(
           Rect.fromLTWH(col * tileSize, row * tileSize, tileSize, tileSize),
           paint,
@@ -138,14 +188,14 @@ class Room extends PositionComponent {
         if (!isSolidCell(col, row)) continue;
         final x = col * tileSize;
         final y = row * tileSize;
-        canvas.drawRect(Rect.fromLTWH(x, y, tileSize, tileSize), _wallPaint);
+        canvas.drawRect(Rect.fromLTWH(x, y, tileSize, tileSize), wallPaint);
         if (!isSolidCell(col, row - 1)) {
-          canvas.drawRect(Rect.fromLTWH(x, y, tileSize, 6), _wallTopPaint);
+          canvas.drawRect(Rect.fromLTWH(x, y, tileSize, 6), wallTopPaint);
         }
         if (!isSolidCell(col, row + 1)) {
           canvas.drawRect(
             Rect.fromLTWH(x, y + tileSize - 5, tileSize, 5),
-            _wallShadowPaint,
+            wallShadowPaint,
           );
         }
       }
