@@ -3,8 +3,8 @@ import 'dart:ui';
 
 import 'package:flame/components.dart';
 
-import '../game/entities/enemy.dart';
-import '../game/rpg_game.dart';
+import '../rpg_game.dart';
+import 'enemy.dart';
 
 /// A single boss projectile.
 ///
@@ -105,6 +105,7 @@ class BossBulletHell extends Component with HasGameReference<RpgGame> {
   double _volleyTimer = 0.9;
   double _spiralTimer = 0;
   double _spiralAngle = 0;
+  int _lastPhase = 1;
 
   double get _hp => boss.hpFraction;
 
@@ -131,6 +132,13 @@ class BossBulletHell extends Component with HasGameReference<RpgGame> {
       return;
     }
     if (!game.run.hasStarted || game.run.gameOver || game.run.gameWon) return;
+
+    // Entering a new phase summons adds so the fight escalates in waves.
+    final currentPhase = phase;
+    if (currentPhase != _lastPhase) {
+      _lastPhase = currentPhase;
+      _summonAdds(currentPhase);
+    }
 
     final speed = 70 + phase * 18.0;
     final damage = boss.touchDamage * (0.45 + phase * 0.1);
@@ -183,6 +191,32 @@ class BossBulletHell extends Component with HasGameReference<RpgGame> {
         );
       }
     }
+  }
+
+  /// Phase 2 calls two wisps, phase 3 calls three slimes. Capped so a long
+  /// boss fight can never flood the arena.
+  void _summonAdds(int newPhase) {
+    if (game.enemies.length >= 45) return;
+    final kind = newPhase == 2 ? EnemyKind.wisp : EnemyKind.slime;
+    final count = newPhase == 2 ? 2 : 3;
+    for (var i = 0; i < count; i++) {
+      final angle = _random.nextDouble() * math.pi * 2;
+      final spot = game.freeSpotNear(boss.position, angle, 46);
+      if (spot == null) continue;
+      game.spawnEnemy(
+        kind: kind,
+        hpMul: boss.hpMul * 0.6,
+        damageMul: boss.damageMul,
+        at: spot,
+        speedMul: 1.1,
+      );
+    }
+    game.spawnShockwave(
+      boss.position,
+      radius: 70,
+      color: _bulletColor,
+      lifetime: 0.4,
+    );
   }
 
   void _fireRing({

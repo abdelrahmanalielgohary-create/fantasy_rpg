@@ -8,24 +8,28 @@ import 'package:flame/game.dart';
 import '../core/palette.dart';
 import '../core/save_manager.dart';
 import '../app/shaders/lighting_overlay.dart';
-import '../entities/boss.dart';
-import '../entities/player.dart' show PetBolt, PetCompanion;
+import 'entities/boss.dart';
+import 'entities/pet_companion.dart';
 import 'entities/arrow.dart';
 import 'entities/chest.dart';
 import 'entities/enemy.dart';
 import 'entities/essence_orb.dart';
 import 'entities/fireball.dart';
+import 'entities/hero_bolt.dart';
 import 'entities/knight_clone.dart';
+import 'entities/loot_drop.dart';
 import 'entities/orbit_blades.dart';
 import 'entities/player.dart';
 import 'entities/seeker_bolt.dart';
 import 'entities/tornado.dart';
+import 'equipment/equipment.dart';
 import 'fx/effects.dart';
 import 'progression/abilities.dart';
 import 'progression/upgrade.dart';
 import 'progression/upgrade_pool.dart';
 import 'run/run_state.dart';
 import 'run/wave_director.dart';
+import 'world/arena.dart';
 import 'world/pathfinder.dart';
 import 'world/room.dart';
 
@@ -49,10 +53,10 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
   final math.Random _random = math.Random();
   final List<Enemy> enemies = <Enemy>[];
 
-  late final Room room;
-  late final PathFinder pathFinder;
-  late final Player player;
-  late final WaveDirector waves;
+  late Room room;
+  late PathFinder pathFinder;
+  late Player player;
+  late WaveDirector waves;
 
   JoystickComponent? _joystick;
   JoystickComponent get joystick => _joystick!;
@@ -71,9 +75,9 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
 
   @override
   Future<void> onLoad() async {
-    Room.validateLayout();
+    ArenaCatalog.validateAll();
 
-    room = Room();
+    room = Room(arena: run.selectedArena);
     await world.add(room);
     pathFinder = PathFinder(room);
 
@@ -172,25 +176,21 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
     run.triggerUltimate();
 
     final hero = run.selectedHero;
+    final power = run.ultimatePower;
 
     switch (hero.id) {
       case 'alex':
         // Alex: 2 Homing Tornadoes lasting 3 seconds
         addShake(5.0, 0.35);
-        world.add(
-          Tornado(
-            position: player.position + Vector2(-20, -10),
-            damage: run.attackDamage * 1.6,
-            lifetime: 3.0,
-          ),
-        );
-        world.add(
-          Tornado(
-            position: player.position + Vector2(20, -10),
-            damage: run.attackDamage * 1.6,
-            lifetime: 3.0,
-          ),
-        );
+        for (final offset in [Vector2(-20, -10), Vector2(20, -10)]) {
+          world.add(
+            Tornado(
+              position: player.position + offset,
+              damage: run.attackDamage * 1.6 * power,
+              lifetime: 3.0,
+            ),
+          );
+        }
         break;
 
       case 'arthur':
@@ -199,7 +199,7 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
         world.add(
           Shockwave(
             at: player.position.clone(),
-            radius: 140,
+            radius: 140 * power,
             color: const Color(0xFFD4A017),
             width: 5,
           ),
@@ -208,7 +208,7 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
           world.add(
             KnightClone(
               position: player.position.clone(),
-              damage: run.attackDamage,
+              damage: run.attackDamage * power,
               index: i,
               lifetime: 3.0,
             ),
@@ -222,17 +222,18 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
         world.add(
           Shockwave(
             at: player.position.clone(),
-            radius: 160,
+            radius: 160 * power,
             color: Palette.accent,
             width: 6,
           ),
         );
         addShake(6.5, 0.45);
-        final damage = run.attackDamage * 3.5;
+        final damage = run.attackDamage * 3.5 * power;
+        final radius = 180 * power;
         for (final enemy in List<Enemy>.of(enemies)) {
           if (!enemy.isAlive) continue;
           final dist = enemy.position.distanceTo(player.position);
-          if (dist <= 180) {
+          if (dist <= radius) {
             final toEnemy = enemy.position - player.position;
             final knockDir = toEnemy.length2 > 0.001
                 ? toEnemy.normalized()
@@ -242,6 +243,166 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
           }
         }
         break;
+    }
+
+    // Every weapon class adds its own burst on top of the hero ultimate.
+    _weaponUltimateBurst(power);
+  }
+
+  /// Weapon-class signature burst layered onto the ultimate. Combo tier and
+  /// weapon rarity scale it through [RunState.ultimatePower].
+  void _weaponUltimateBurst(double power) {
+    final weapon = run.weaponClass;
+    final base = run.attackDamage * power;
+
+    switch (weapon) {
+      case WeaponClass.sword:
+        spawnShockwave(
+          player.position,
+          radius: 110 * power,
+          color: weapon.color,
+          lifetime: 0.4,
+        );
+        for (final enemy in List<Enemy>.of(enemies)) {
+          if (!enemy.isAlive) continue;
+          if (enemy.position.distanceTo(player.position) > 110 * power + enemy.radius) {
+            continue;
+          }
+          final away = enemy.position - player.position;
+          final dir = away.length2 > 0.001 ? away.normalized() : Vector2(1, 0);
+          enemy.takeDamage(base * 1.2, knockback: dir * 170);
+        }
+
+      case WeaponClass.spear:
+        final aim = player.aimDirection.length2 > 0.001
+            ? player.aimDirection.normalized()
+            : Vector2(0, 1);
+        final reach = 220 * power;
+        spawnShockwave(
+          player.position,
+          radius: reach * 0.6,
+          color: weapon.color,
+          lifetime: 0.4,
+        );
+        for (final enemy in List<Enemy>.of(enemies)) {
+          if (!enemy.isAlive) continue;
+          final toEnemy = enemy.position - player.position;
+          final dist = toEnemy.length;
+          if (dist > reach + enemy.radius) continue;
+          if (dist > 0.001 && toEnemy.normalized().dot(aim) < 0.55) continue;
+          enemy.takeDamage(base * 1.8, knockback: aim * 300);
+          spawnHitSpark(enemy.position, weapon.color);
+        }
+
+      case WeaponClass.daggers:
+        const count = 10;
+        for (var i = 0; i < count; i++) {
+          final angle = (math.pi * 2 / count) * i;
+          final dir = Vector2(math.cos(angle), math.sin(angle));
+          world.add(
+            HeroBolt(
+              position: player.position + dir * 14,
+              direction: dir,
+              damage: base * 0.8,
+              speed: 380,
+              visual: HeroBoltVisual.bolt,
+              color: weapon.color,
+              knockback: 60,
+            ),
+          );
+        }
+
+      case WeaponClass.staff:
+        const count = 8;
+        for (var i = 0; i < count; i++) {
+          final angle = (math.pi * 2 / count) * i;
+          final dir = Vector2(math.cos(angle), math.sin(angle));
+          world.add(
+            HeroBolt(
+              position: player.position + dir * 14,
+              direction: dir,
+              damage: base * 1.1,
+              speed: 300,
+              visual: HeroBoltVisual.bolt,
+              color: weapon.color,
+              knockback: 90,
+            ),
+          );
+        }
+
+      case WeaponClass.bow:
+        final targets = <Enemy>[];
+        for (final enemy in enemies) {
+          if (enemy.isAlive) targets.add(enemy);
+        }
+        targets.sort(
+          (a, b) => a.position
+              .distanceToSquared(player.position)
+              .compareTo(b.position.distanceToSquared(player.position)),
+        );
+        final volley = targets.isEmpty ? 1 : math.min(5, targets.length);
+        for (var i = 0; i < volley; i++) {
+          final dir = targets.isEmpty
+              ? Vector2(0, 1)
+              : (targets[i].position - player.position).normalized();
+          world.add(
+            HeroBolt(
+              position: player.position + dir * 14,
+              direction: dir,
+              damage: base * 1.2,
+              speed: 470,
+              pierce: 2,
+              visual: HeroBoltVisual.arrow,
+              color: weapon.color,
+              knockback: 90,
+            ),
+          );
+        }
+        if (targets.isEmpty) {
+          // No enemies in sight: fire a short fan in the aim direction.
+          final aim = player.aimDirection.length2 > 0.001
+              ? player.aimDirection.normalized()
+              : Vector2(0, 1);
+          final baseAngle = math.atan2(aim.y, aim.x);
+          for (var i = -1; i <= 1; i++) {
+            final angle = baseAngle + i * 0.28;
+            final dir = Vector2(math.cos(angle), math.sin(angle));
+            world.add(
+              HeroBolt(
+                position: player.position + dir * 14,
+                direction: dir,
+                damage: base * 1.2,
+                speed: 470,
+                pierce: 2,
+                visual: HeroBoltVisual.arrow,
+                color: weapon.color,
+                knockback: 90,
+              ),
+            );
+          }
+        }
+    }
+  }
+
+  /// Called by [LootDrop] when it reaches the player.
+  void collectLootDrop(LootDrop drop) {
+    if (run.gameOver || run.gameWon) return;
+    final item = run.grantRandomEquipment(boss: drop.boss);
+    spawnShockwave(
+      player.position,
+      radius: 70,
+      color: item?.color ?? const Color(0xFFE3B04B),
+      lifetime: 0.35,
+    );
+    if (item != null) {
+      world.add(
+        DamageText(
+          at: player.position + Vector2(0, -26),
+          text: '+${item.rarity.label}',
+          color: item.color,
+          pixel: 2.0,
+        ),
+      );
     }
   }
 
@@ -283,10 +444,33 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
   }
 
   void startGame() {
+    _syncArena();
     run.startGame();
     waves.start();
     _snapCameraToPlayer();
     resumeEngine();
+  }
+
+  /// Swaps the current room when the player picked a different arena in the
+  /// menu. The new room is rebuilt from its [ArenaDefinition], so pathing,
+  /// collisions and rendering all follow the new layout automatically.
+  void _syncArena() {
+    final wanted = run.selectedArena;
+    if (room.arena.id == wanted.id) return;
+    room.removeFromParent();
+    room = Room(arena: wanted);
+    world.add(room);
+    pathFinder = PathFinder(room);
+    player.position.setFrom(room.playerSpawn);
+  }
+
+  /// Live background preview of the arena selected in the menu.
+  void previewArena() {
+    if (!isLoaded) return;
+    if (room.arena.id == run.selectedArena.id) return;
+    _syncArena();
+    _resetPlayerAndCompanion();
+    _snapCameraToPlayer();
   }
 
   void pauseRun() {
@@ -314,6 +498,8 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
           component is Chest ||
           component is Fireball ||
           component is Arrow ||
+          component is HeroBolt ||
+          component is LootDrop ||
           component is Tornado ||
           component is KnightClone ||
           component is SeekerBolt ||
@@ -355,6 +541,7 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
     _clearRunEntities();
     run.abandonRun();
     run.reset();
+    _syncArena();
     _resetPlayerAndCompanion();
     _pausedForDraft = false;
     run.startGame();
@@ -366,6 +553,7 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
   void startStage2() {
     _clearRunEntities();
     run.goToStage2();
+    _syncArena();
     _resetPlayerAndCompanion();
     _pausedForDraft = false;
     waves.start();
@@ -394,6 +582,7 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
   /// Opens a treasure chest draft: 1 pick from 3 Epic cards (with fallback).
   void openChestDraft() {
     if (run.gameOver || run.gameWon) return;
+    run.recordChestOpened();
     final offer = _pool.rollEpicChest(taken: run.taken);
     if (offer.picksLeft <= 0 || offer.choices.isEmpty) {
       run.addBonusCoins(25);
@@ -426,12 +615,17 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
     required EnemyKind kind,
     required double hpMul,
     required double damageMul,
+    Vector2? at,
+    double speedMul = 1,
+    bool isElite = false,
   }) {
     final enemy = Enemy(
       kind: kind,
-      position: _findSpawnPoint(),
+      position: at ?? _findSpawnPoint(),
       hpMul: hpMul,
       damageMul: damageMul,
+      speedMul: speedMul,
+      isElite: isElite,
     );
     enemies.add(enemy);
     world.add(enemy);
@@ -440,6 +634,27 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
     if (kind == EnemyKind.boss) {
       world.add(BossBulletHell(boss: enemy));
     }
+  }
+
+  /// Finds a free spot [distance] away from [origin] in the direction [angle].
+  /// Returns null when every attempt lands inside a wall.
+  Vector2? freeSpotNear(Vector2 origin, double angle, double distance) {
+    for (var i = 0; i < 3; i++) {
+      final a = angle + (i == 0 ? 0 : (i == 1 ? 0.6 : -0.6));
+      final candidate =
+          origin + Vector2(math.cos(a), math.sin(a)) * (distance + i * 10);
+      final box = Rect.fromCenter(
+        center: Offset(candidate.x, candidate.y),
+        width: 22,
+        height: 22,
+      );
+      if (candidate.x < Room.tileSize || candidate.y < Room.tileSize) continue;
+      if (candidate.x > room.mapSize.x - Room.tileSize) continue;
+      if (candidate.y > room.mapSize.y - Room.tileSize) continue;
+      if (room.collides(box)) continue;
+      return candidate;
+    }
+    return null;
   }
 
   /// Drops an enemy that cannot path to the player somewhere closer, so a
@@ -515,10 +730,27 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
       EnemyKind.boss => 12,
       EnemyKind.brute => 3,
       EnemyKind.caster => 3,
+      EnemyKind.archer => 3,
+      EnemyKind.bomber => 3,
       EnemyKind.wisp => 2,
       EnemyKind.slime => 2,
     };
     world.add(EssenceOrb(position: enemy.position.clone(), value: value));
+
+    // Equipment loot: bosses always drop, elites often, regular mobs rarely.
+    final dropChance = enemy.kind == EnemyKind.boss
+        ? 1.0
+        : enemy.isElite
+        ? 0.5
+        : 0.035;
+    if (_random.nextDouble() < dropChance) {
+      world.add(
+        LootDrop(
+          position: enemy.position.clone(),
+          boss: enemy.kind == EnemyKind.boss,
+        ),
+      );
+    }
   }
 
   // --- Effects -------------------------------------------------------------
@@ -691,7 +923,8 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
 
   Vector2 _findSpawnPoint() {
     const margin = Room.tileSize * 2;
-    for (var attempt = 0; attempt < 40; attempt++) {
+    Vector2? fallback;
+    for (var attempt = 0; attempt < 60; attempt++) {
       final x = margin + _random.nextDouble() * (room.mapSize.x - margin * 2);
       final y = margin + _random.nextDouble() * (room.mapSize.y - margin * 2);
       final candidate = Vector2(x, y);
@@ -700,9 +933,13 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
       )) {
         continue;
       }
-      if (candidate.distanceTo(player.position) < 150) continue;
+      final distance = candidate.distanceTo(player.position);
+      if (distance < 120) continue;
+      fallback ??= candidate;
+      // Prefer a tile that is off-screen-ish but not across the whole map.
+      if (distance < 170 || distance > 520) continue;
       return candidate;
     }
-    return Vector2(margin, margin);
+    return fallback ?? Vector2(margin, margin);
   }
 }

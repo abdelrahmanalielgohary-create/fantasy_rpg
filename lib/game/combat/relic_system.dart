@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import '../../game/progression/upgrade.dart';
+import '../progression/upgrade.dart';
 
 /// A passive modifier picked up during a run (boss drops).
 ///
@@ -14,6 +14,7 @@ class Relic {
     required this.description,
     required this.mods,
     this.dodgeCooldownMul = 1,
+    this.ultimateCooldownMul = 1,
     this.colorValue = 0xFFE3B04B,
   });
 
@@ -24,6 +25,9 @@ class Relic {
 
   /// Multiplies the dodge cooldown (below 1 = faster dodges).
   final double dodgeCooldownMul;
+
+  /// Multiplies the ultimate cooldown (below 1 = faster ultimates).
+  final double ultimateCooldownMul;
 
   /// ARGB colour used by the HUD chip.
   final int colorValue;
@@ -88,6 +92,53 @@ const List<Relic> allRelics = <Relic>[
     mods: StatMods(damagePct: 0.20, maxHpFlat: -15),
     colorValue: 0xFFB388FF,
   ),
+  Relic(
+    id: 'time_glass',
+    name: 'كأس الزمن',
+    description: 'ألتيميت أسرع بـ20% · +8% سرعة هجوم',
+    mods: StatMods(attackSpeedPct: 0.08),
+    ultimateCooldownMul: 0.80,
+    colorValue: 0xFF6FB8E8,
+  ),
+  Relic(
+    id: 'titan_belt',
+    name: 'حزام العملاق',
+    description: '+60 صحة · +8% ضرر',
+    mods: StatMods(maxHpFlat: 60, damagePct: 0.08),
+    colorValue: 0xFFD4A017,
+  ),
+  Relic(
+    id: 'assassin_mark',
+    name: 'علامة القاتل',
+    description: '+14% فرصة حاسمة · +25% ضرر حرج',
+    mods: StatMods(critChance: 0.14, critDamage: 0.25),
+    colorValue: 0xFFE3534B,
+  ),
+  Relic(
+    id: 'golden_idol',
+    name: 'التمثال الذهبي',
+    description: '+20% خبرة · +10% مدى · +20 صحة',
+    mods: StatMods(xpGainPct: 0.20, rangePct: 0.10, maxHpFlat: 20),
+    colorValue: 0xFFFFC107,
+  ),
+  Relic(
+    id: 'phoenix_plume',
+    name: 'ريشة العنقاء',
+    description: '+2 صحة/ث · +8% سرعة حركة · +15 صحة',
+    mods: StatMods(regenPerSecond: 2, moveSpeedPct: 0.08, maxHpFlat: 15),
+    colorValue: 0xFFFF7A33,
+  ),
+  Relic(
+    id: 'berserker_mask',
+    name: 'قناع المجنون',
+    description: '+22% سرعة هجوم · +12% ضرر · -20 صحة قصوى',
+    mods: StatMods(
+      attackSpeedPct: 0.22,
+      damagePct: 0.12,
+      maxHpFlat: -20,
+    ),
+    colorValue: 0xFFC084FC,
+  ),
 ];
 
 /// Owns the relics of the current run and aggregates their modifiers.
@@ -106,6 +157,12 @@ class RelicSystem {
   /// Multiplier applied to the dodge cooldown (never below 0.4).
   double get dodgeCooldownMul {
     final mul = _owned.fold<double>(1, (m, r) => m * r.dodgeCooldownMul);
+    return math.max(0.4, mul);
+  }
+
+  /// Multiplier applied to the ultimate cooldown (never below 0.4).
+  double get ultimateCooldownMul {
+    final mul = _owned.fold<double>(1, (m, r) => m * r.ultimateCooldownMul);
     return math.max(0.4, mul);
   }
 

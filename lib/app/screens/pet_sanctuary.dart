@@ -286,6 +286,8 @@ class _PetCard extends StatelessWidget {
     final upgradeCost = pets.upgradeCost(type);
     final canUpgrade =
         unlocked && !pets.isMaxLevel(type) && coins >= upgradeCost;
+    final evolutionLabel = pets.evolutionLabel(type);
+    final nextEvo = pets.nextEvolutionLevel(type);
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -410,6 +412,28 @@ class _PetCard extends StatelessWidget {
                   ),
                 ),
               ),
+              if (unlocked) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: accent.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: accent.withValues(alpha: 0.5)),
+                  ),
+                  child: Text(
+                    evolutionLabel,
+                    style: TextStyle(
+                      fontSize: 8.5,
+                      fontWeight: FontWeight.w900,
+                      color: accent,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
               Directionality(
                 textDirection: TextDirection.ltr,
                 child: Text(
@@ -448,6 +472,17 @@ class _PetCard extends StatelessWidget {
               color: Color(0xFFA9A2BD),
             ),
           ),
+          if (unlocked && nextEvo != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              'التطوّر الجاي عند Lv $nextEvo · قوة أعلى وتأثير إضافي',
+              style: const TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w700,
+                color: Color(0xFFE3B04B),
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           Row(
             children: [

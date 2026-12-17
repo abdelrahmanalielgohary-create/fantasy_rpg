@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import 'features/combat/presentation/screens/fade_route.dart';
+import 'app/screens/equipment_screen.dart';
+import 'app/screens/fade_route.dart';
 import 'app/screens/main_menu.dart';
 import 'app/screens/pet_sanctuary.dart';
+import 'app/screens/progress_screen.dart';
 import 'app/screens/skill_tree.dart';
 import 'app/splash_screen.dart';
-import 'features/combat/domain/entities/hero.dart';
+import 'core/hero.dart';
 import 'game/engine.dart';
 import 'game/rpg_game.dart';
 import 'ui/card_draft_overlay.dart';
@@ -124,6 +126,18 @@ class _GamePageState extends State<GamePage> {
         .push(fadeRoute<void>((context) => PetSanctuaryScreen(run: run)));
   }
 
+  void _openEquipment() {
+    final run = _engine.game.run;
+    Navigator.of(context)
+        .push(fadeRoute<void>((context) => EquipmentScreen(run: run)));
+  }
+
+  void _openProgress() {
+    final run = _engine.game.run;
+    Navigator.of(context)
+        .push(fadeRoute<void>((context) => ProgressScreen(run: run)));
+  }
+
   void _startIntro() => setState(() => _showingIntro = true);
 
   @override
@@ -168,6 +182,8 @@ class _GamePageState extends State<GamePage> {
                       onWatchIntro: _startIntro,
                       onSkillTree: _openSkillTree,
                       onPets: _openPets,
+                      onEquipment: _openEquipment,
+                      onProgress: _openProgress,
                     )
                   else if (flow == GameFlow.playing)
                     HudOverlay(

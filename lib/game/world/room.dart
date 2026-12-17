@@ -3,53 +3,27 @@ import 'dart:ui';
 
 import 'package:flame/components.dart';
 
-import '../../core/palette.dart';
-
-/// A hand-authored room built from a simple ASCII grid.
-///
-/// This exists so M0 needs zero art assets. It will be replaced by a
-/// Tiled map (`flame_tiled`) in M1, but the collision API
-/// ([collides], [bounds], [playerSpawn]) is intentionally designed to stay
-/// the same, so the rest of the game will not care which one is used.
-///
-/// Legend:
-///   `#` solid wall
-///   `.` walkable floor
-///   `p` player spawn (walkable)
-///   `~` water / non-walkable decoration
 import '../rpg_game.dart';
+import 'arena.dart';
 
+/// The walkable arena: a tile grid built from an [ArenaDefinition].
+///
+/// The room owns collision queries ([collides], [isSolidCell], [bounds],
+/// [playerSpawn], [hasLineOfSight]) and paints the biome's tiles. The game
+/// engine never hardcodes a layout — it swaps in a new [Room] whenever the
+/// player picks a different arena.
 class Room extends PositionComponent with HasGameReference<RpgGame> {
-  Room() : super(priority: -1000);
+  Room({ArenaDefinition? arena})
+    : arena = arena ?? ArenaCatalog.defaultArena,
+      super(priority: -1000);
+
+  final ArenaDefinition arena;
 
   static const double tileSize = 32;
 
-  /// 30 x 20 tiles => 960 x 640 world units.
-  static const List<String> _layout = <String>[
-    '##############################',
-    '#............................#',
-    '#....##................##....#',
-    '#....##................##....#',
-    '#............................#',
-    '#............................#',
-    '#.......########.............#',
-    '#.......#......#.............#',
-    '#.......#......#.............#',
-    '#.......###..###.............#',
-    '#............pp..............#',
-    '#............##..............#',
-    '#............##..............#',
-    '#............................#',
-    '#............................#',
-    '#...##...................##..#',
-    '#...##...................##..#',
-    '#............................#',
-    '#............................#',
-    '##############################',
-  ];
-
-  int get cols => _layout.first.length;
-  int get rows => _layout.length;
+  List<String> get _layout => arena.layout;
+  int get cols => arena.cols;
+  int get rows => arena.rows;
 
   Vector2 get mapSize => Vector2(cols * tileSize, rows * tileSize);
 
@@ -74,11 +48,19 @@ class Room extends PositionComponent with HasGameReference<RpgGame> {
     return Vector2(cx, cy);
   }
 
-  bool isSolidCell(int col, int row) {
-    if (col < 0 || row < 0 || col >= cols || row >= rows) return true;
-    final cell = _layout[row][col];
-    return cell == '#' || cell == '~';
+  /// The raw tile character at [col],[row]. Out of bounds reads as a wall.
+  String tileAt(int col, int row) {
+    if (col < 0 || row < 0 || col >= cols || row >= rows) return '#';
+    return _layout[row][col];
   }
+
+  bool isSolidCell(int col, int row) {
+    final cell = tileAt(col, row);
+    return cell == '#' || cell == '~' || cell == 'o';
+  }
+
+  bool isLiquidCell(int col, int row) => tileAt(col, row) == '~';
+  bool isObstacleCell(int col, int row) => tileAt(col, row) == 'o';
 
   /// True when [rect] (in world coordinates) overlaps any solid cell.
   bool collides(Rect rect) {
@@ -129,55 +111,67 @@ class Room extends PositionComponent with HasGameReference<RpgGame> {
     return true;
   }
 
-  /// Throws if any row has a different width than the first one.
-  static void validateLayout() {
-    final width = _layout.first.length;
-    for (var i = 0; i < _layout.length; i++) {
-      if (_layout[i].length != width) {
-        throw StateError(
-          'Row $i has length ${_layout[i].length}, expected $width',
-        );
-      }
-    }
-  }
+  /// Throws if any arena layout is malformed.
+  static void validateLayout() => ArenaCatalog.validateAll();
 
   // --- Rendering -----------------------------------------------------------
+
+  double _time = 0;
+
+  @override
+  void update(double dt) {
+    super.update(dt);
+    _time += dt;
+  }
 
   @override
   void render(Canvas canvas) {
     final size = mapSize;
-    final isForest = game.run.stage == 2;
+    final base = BiomePalette.of(arena.biome);
+    final palette = game.run.stage == 2 ? base.corrupted() : base;
 
-    final floorEdgeColor = isForest
-        ? const Color(0xFF0F2210)
-        : Palette.floorEdge;
-    final floorAColor = isForest ? const Color(0xFF1E3A20) : Palette.floorA;
-    final floorBColor = isForest ? const Color(0xFF162E18) : Palette.floorB;
-    final wallColor = isForest ? const Color(0xFF4A3525) : Palette.wall;
-    final wallTopColor = isForest ? const Color(0xFF2E6E38) : Palette.wallTop;
-    final wallShadowColor = isForest
-        ? const Color(0xFF121F14)
-        : Palette.wallShadow;
-
-    final floorAPaint = Paint()..color = floorAColor;
-    final floorBPaint = Paint()..color = floorBColor;
-    final wallPaint = Paint()..color = wallColor;
-    final wallTopPaint = Paint()..color = wallTopColor;
-    final wallShadowPaint = Paint()..color = wallShadowColor;
+    final floorAPaint = Paint()..color = palette.floorA;
+    final floorBPaint = Paint()..color = palette.floorB;
+    final wallPaint = Paint()..color = palette.wall;
+    final wallTopPaint = Paint()..color = palette.wallTop;
+    final wallShadowPaint = Paint()..color = palette.wallShadow;
+    final liquidPaint = Paint()..color = palette.liquid;
+    final liquidShinePaint = Paint()
+      ..color = palette.liquidShine.withValues(alpha: 0.55)
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round;
 
     canvas.drawRect(
       Rect.fromLTWH(0, 0, size.x, size.y),
-      Paint()..color = floorEdgeColor,
+      Paint()..color = palette.floorEdge,
     );
 
-    // Floor checkerboard.
+    // Floor checkerboard + liquid tiles.
     for (var row = 0; row < rows; row++) {
       for (var col = 0; col < cols; col++) {
-        if (isSolidCell(col, row)) continue;
-        final paint = (row + col).isEven ? floorAPaint : floorBPaint;
+        final tile = tileAt(col, row);
+        if (tile == '#') continue;
+        final rect = Rect.fromLTWH(
+          col * tileSize,
+          row * tileSize,
+          tileSize,
+          tileSize,
+        );
+        if (tile == '~') {
+          canvas.drawRect(rect, liquidPaint);
+          // A drifting shine line so water/lava reads as alive.
+          final wave = math.sin(_time * 2.2 + col * 0.9 + row * 0.6);
+          final y = rect.top + tileSize * 0.5 + wave * 3.5;
+          canvas.drawLine(
+            Offset(rect.left + 6, y),
+            Offset(rect.right - 6, y),
+            liquidShinePaint,
+          );
+          continue;
+        }
         canvas.drawRect(
-          Rect.fromLTWH(col * tileSize, row * tileSize, tileSize, tileSize),
-          paint,
+          rect,
+          (row + col).isEven ? floorAPaint : floorBPaint,
         );
       }
     }
@@ -185,20 +179,115 @@ class Room extends PositionComponent with HasGameReference<RpgGame> {
     // Walls, with a lit top edge and a soft shadow underneath.
     for (var row = 0; row < rows; row++) {
       for (var col = 0; col < cols; col++) {
-        if (!isSolidCell(col, row)) continue;
+        if (tileAt(col, row) != '#') continue;
         final x = col * tileSize;
         final y = row * tileSize;
         canvas.drawRect(Rect.fromLTWH(x, y, tileSize, tileSize), wallPaint);
-        if (!isSolidCell(col, row - 1)) {
+        if (tileAt(col, row - 1) != '#') {
           canvas.drawRect(Rect.fromLTWH(x, y, tileSize, 6), wallTopPaint);
         }
-        if (!isSolidCell(col, row + 1)) {
+        if (tileAt(col, row + 1) != '#') {
           canvas.drawRect(
             Rect.fromLTWH(x, y + tileSize - 5, tileSize, 5),
             wallShadowPaint,
           );
         }
       }
+    }
+
+    // Obstacles are painted after the walls so they can overlap the wall base.
+    final obstaclePaint = Paint()..color = palette.obstacle;
+    final accentPaint = Paint()..color = palette.obstacleAccent;
+    for (var row = 0; row < rows; row++) {
+      for (var col = 0; col < cols; col++) {
+        if (tileAt(col, row) != 'o') continue;
+        final center = Offset(
+          (col + 0.5) * tileSize,
+          (row + 0.5) * tileSize,
+        );
+        _drawObstacle(canvas, center, obstaclePaint, accentPaint);
+      }
+    }
+  }
+
+  void _drawObstacle(
+    Canvas canvas,
+    Offset center,
+    Paint base,
+    Paint accent,
+  ) {
+    switch (arena.biome) {
+      case Biome.forest:
+        // Tree: short trunk + layered canopy.
+        canvas.drawRect(
+          Rect.fromCenter(
+            center: center.translate(0, 7),
+            width: 7,
+            height: 14,
+          ),
+          Paint()..color = const Color(0xFF5A3A1E),
+        );
+        canvas.drawCircle(center.translate(0, -2), 13, base);
+        canvas.drawCircle(center.translate(-5, -7), 8, accent);
+        canvas.drawCircle(center.translate(6, -4), 7, accent);
+      case Biome.desert:
+        // Cactus / rock cluster: a rounded boulder with a sunlit cap.
+        canvas.drawOval(
+          Rect.fromCenter(center: center, width: 26, height: 22),
+          base,
+        );
+        canvas.drawOval(
+          Rect.fromCenter(
+            center: center.translate(-4, -4),
+            width: 12,
+            height: 8,
+          ),
+          accent,
+        );
+      case Biome.ruins:
+        // Broken stone pillar.
+        canvas.drawRect(
+          Rect.fromCenter(center: center, width: 16, height: 26),
+          base,
+        );
+        canvas.drawRect(
+          Rect.fromCenter(
+            center: center.translate(0, -11),
+            width: 22,
+            height: 6,
+          ),
+          accent,
+        );
+        canvas.drawRect(
+          Rect.fromCenter(
+            center: center.translate(0, 10),
+            width: 22,
+            height: 6,
+          ),
+          accent,
+        );
+      case Biome.dungeon:
+        // Crate / barrel.
+        canvas.drawRect(
+          Rect.fromCenter(center: center, width: 24, height: 24),
+          base,
+        );
+        canvas.drawRect(
+          Rect.fromCenter(center: center, width: 24, height: 5),
+          accent,
+        );
+        canvas.drawRect(
+          Rect.fromCenter(center: center, width: 5, height: 24),
+          accent,
+        );
+      case Biome.castle:
+        // Stone brazier / statue base.
+        canvas.drawCircle(center.translate(0, 4), 12, base);
+        canvas.drawRect(
+          Rect.fromCenter(center: center.translate(0, 10), width: 20, height: 6),
+          accent,
+        );
+        canvas.drawCircle(center.translate(0, -6), 6, accent);
     }
   }
 }

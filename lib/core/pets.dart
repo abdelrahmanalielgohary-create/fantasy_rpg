@@ -26,7 +26,7 @@ class PetBlueprint {
     required this.unlockCost,
     required this.colorValue,
     required this.accentValue,
-    this.maxLevel = 5,
+    this.maxLevel = 8,
   });
 
   final PetType type;
@@ -131,12 +131,38 @@ class PetProgress {
     return true;
   }
 
-  /// Damage scale for the companion's attacks & skills based on its level.
-  double damageScale(PetType type) => 1.0 + (levelOf(type) - 1) * 0.25;
+  /// Evolution tier: 0 = base (1-3), 1 = evolved (4-6), 2 = mythic (7-8).
+  int evolutionStage(PetType type) {
+    final level = levelOf(type);
+    if (level >= 7) return 2;
+    if (level >= 4) return 1;
+    return 0;
+  }
+
+  String evolutionLabel(PetType type) => switch (evolutionStage(type)) {
+    0 => 'أساسي',
+    1 => 'متطوّر',
+    _ => 'أسطوري',
+  };
+
+  /// Next level that unlocks an evolution, or null at max evolution.
+  int? nextEvolutionLevel(PetType type) {
+    final level = levelOf(type);
+    if (level < 4) return 4;
+    if (level < 7) return 7;
+    return null;
+  }
+
+  /// Damage scale for the companion's attacks & skills based on its level and
+  /// evolution stage.
+  double damageScale(PetType type) =>
+      1.0 +
+      (levelOf(type) - 1) * 0.25 +
+      evolutionStage(type) * 0.10;
 
   /// Attack cooldown scale (shorter interval at higher levels).
   double intervalScale(PetType type) =>
-      math.max(0.65, 1.0 - (levelOf(type) - 1) * 0.08);
+      math.max(0.55, 1.0 - (levelOf(type) - 1) * 0.08);
 
   /// Passive crit chance granted to the hero when the Shadow Cat is equipped.
   double get passiveCritBonus =>

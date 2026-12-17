@@ -24,9 +24,13 @@ class ComboManager {
   final double perKillBonus;
 
   int _count = 0;
+  int _bestCount = 0;
   double _timer = 0;
 
   int get count => _count;
+
+  /// Highest streak reached this run (feeds lifetime records/achievements).
+  int get bestCount => _bestCount;
   bool get isActive => _count > 0;
 
   /// 1.0 at zero kills, up to `1 + maxCount * perKillBonus`.
@@ -52,6 +56,7 @@ class ComboManager {
 
   void registerKill() {
     _count = math.min(maxCount, _count + 1);
+    _bestCount = math.max(_bestCount, _count);
     _timer = window;
   }
 
@@ -65,6 +70,13 @@ class ComboManager {
   }
 
   void reset() {
+    _count = 0;
+    _bestCount = 0;
+    _timer = 0;
+  }
+
+  /// Drops the live chain without erasing the run's best-streak record.
+  void breakStreak() {
     _count = 0;
     _timer = 0;
   }

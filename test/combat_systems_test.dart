@@ -2,9 +2,9 @@ import 'dart:math' as math;
 
 import 'package:fantasy_rpg/core/pets.dart';
 import 'package:fantasy_rpg/core/talents.dart';
-import 'package:fantasy_rpg/features/combat/combo_manager.dart';
-import 'package:fantasy_rpg/features/combat/dodge_effect.dart';
-import 'package:fantasy_rpg/features/combat/relic_system.dart';
+import 'package:fantasy_rpg/game/combat/combo_manager.dart';
+import 'package:fantasy_rpg/game/combat/dodge_effect.dart';
+import 'package:fantasy_rpg/game/combat/relic_system.dart';
 import 'package:fantasy_rpg/game/progression/abilities.dart';
 import 'package:fantasy_rpg/game/run/run_state.dart';
 import 'package:fantasy_rpg/game/run/wave_director.dart';

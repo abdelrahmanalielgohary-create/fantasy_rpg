@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../core/meta_stats.dart';
 import '../core/palette.dart';
 import '../game/run/run_state.dart';
 
@@ -94,6 +95,19 @@ class VictoryOverlay extends StatelessWidget {
                       text:
                           'الأفضل: ويف ${run.bestWave} · ${run.bestKills} قتلة',
                     ),
+                    _MetaPill(
+                      icon: Icons.star_rounded,
+                      color: const Color(0xFFB388FF),
+                      text:
+                          'مستوى الحساب ${run.accountLevel} · XP ${run.stats.xpIntoLevel}/${run.stats.xpForNextLevel}',
+                    ),
+                    if (run.dailyChallenge.enabled)
+                      _MetaPill(
+                        icon: Icons.local_fire_department_rounded,
+                        color: const Color(0xFFE3B04B),
+                        text:
+                            'تحدي اليوم: ${DailyChallenge.forDate(DateTime.now()).name}',
+                      ),
                   ],
                 ),
                 const SizedBox(height: 22),

@@ -71,7 +71,7 @@ class Talent {
   final double ultimateCooldownMul;
 }
 
-/// 27 nodes: 9 tailored nodes (3 branches × 3 tiers) per hero.
+/// 45 nodes: 15 tailored nodes (3 branches × 5 tiers) per hero.
 const List<Talent> allTalents = <Talent>[
   // =========================================================================
   // STEVE — Sword & Blade Warrior
@@ -203,6 +203,40 @@ const List<Talent> allTalents = <Talent>[
     attackSpeedPct: 0.20,
     dodgeCooldownMul: 0.75,
   ),
+  Talent(
+    id: 'steve_blade_5',
+    heroId: 'steve',
+    branch: TalentBranch.blade,
+    tier: 5,
+    name: 'سيّد النصال',
+    description: '+14 ضرر · +25% ضرر',
+    cost: 200,
+    damageFlat: 14,
+    damagePct: 0.25,
+  ),
+  Talent(
+    id: 'steve_guardian_5',
+    heroId: 'steve',
+    branch: TalentBranch.guardian,
+    tier: 5,
+    name: 'جسد الأسطورة',
+    description: '+120 صحة · +25% صحة قصوى',
+    cost: 200,
+    hpFlat: 120,
+    maxHpPct: 0.25,
+  ),
+  Talent(
+    id: 'steve_swift_5',
+    heroId: 'steve',
+    branch: TalentBranch.swift,
+    tier: 5,
+    name: 'إعصار الفولاذ',
+    description: '+25% سرعة هجوم · +10% حاسمة · ألتيميت أسرع 15%',
+    cost: 200,
+    attackSpeedPct: 0.25,
+    critChance: 0.10,
+    ultimateCooldownMul: 0.85,
+  ),
 
   // =========================================================================
   // ALEX — Fire & Tornado Sorceress
@@ -332,6 +366,42 @@ const List<Talent> allTalents = <Talent>[
     cost: 120,
     attackSpeedPct: 0.18,
     ultimateCooldownMul: 0.75,
+  ),
+  Talent(
+    id: 'alex_blade_5',
+    heroId: 'alex',
+    branch: TalentBranch.blade,
+    tier: 5,
+    name: 'انفجار النجم',
+    description: '+14 ضرر · +25% ضرر · +8% حاسمة',
+    cost: 200,
+    damageFlat: 14,
+    damagePct: 0.25,
+    critChance: 0.08,
+  ),
+  Talent(
+    id: 'alex_guardian_5',
+    heroId: 'alex',
+    branch: TalentBranch.guardian,
+    tier: 5,
+    name: 'تاج اللهب',
+    description: '+100 صحة · +20% صحة قصوى · ألتيميت أسرع 15%',
+    cost: 200,
+    hpFlat: 100,
+    maxHpPct: 0.20,
+    ultimateCooldownMul: 0.85,
+  ),
+  Talent(
+    id: 'alex_swift_5',
+    heroId: 'alex',
+    branch: TalentBranch.swift,
+    tier: 5,
+    name: 'زمن الرياح',
+    description: '+22% سرعة هجوم · دودج أسرع 25% · +16 سرعة',
+    cost: 200,
+    attackSpeedPct: 0.22,
+    speedFlat: 16,
+    dodgeCooldownMul: 0.75,
   ),
 
   // =========================================================================
@@ -466,6 +536,42 @@ const List<Talent> allTalents = <Talent>[
     attackSpeedPct: 0.15,
     speedFlat: 10,
     dodgeCooldownMul: 0.75,
+  ),
+  Talent(
+    id: 'arthur_blade_5',
+    heroId: 'arthur',
+    branch: TalentBranch.blade,
+    tier: 5,
+    name: 'عدالة الملك',
+    description: '+12 ضرر · +22% ضرر · +10% حاسمة',
+    cost: 200,
+    damageFlat: 12,
+    damagePct: 0.22,
+    critChance: 0.10,
+  ),
+  Talent(
+    id: 'arthur_guardian_5',
+    heroId: 'arthur',
+    branch: TalentBranch.guardian,
+    tier: 5,
+    name: 'قلعة الأبد',
+    description: '+160 صحة · +25% صحة قصوى · دودج أسرع 15%',
+    cost: 200,
+    hpFlat: 160,
+    maxHpPct: 0.25,
+    dodgeCooldownMul: 0.85,
+  ),
+  Talent(
+    id: 'arthur_swift_5',
+    heroId: 'arthur',
+    branch: TalentBranch.swift,
+    tier: 5,
+    name: 'مسيرة النصر',
+    description: '+18% سرعة هجوم · +16 سرعة · ألتيميت أسرع 20%',
+    cost: 200,
+    attackSpeedPct: 0.18,
+    speedFlat: 16,
+    ultimateCooldownMul: 0.80,
   ),
 ];
 

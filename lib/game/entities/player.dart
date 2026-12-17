@@ -6,11 +6,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../../core/palette.dart';
-import '../../features/combat/dodge_effect.dart';
+import '../combat/dodge_effect.dart';
 import '../entities/enemy.dart';
+import '../equipment/equipment.dart';
 import '../progression/abilities.dart';
 import '../rpg_game.dart';
 import '../world/movement.dart';
+import 'hero_bolt.dart';
 
 /// The player character.
 ///
@@ -62,6 +64,9 @@ class Player extends PositionComponent
   }
 
   bool get isInvulnerable => _invuln > 0 || _dodge.isInvulnerable;
+
+  /// Last aim direction, read by weapon-class ultimate bursts.
+  Vector2 get aimDirection => Vector2(_aim.dx, _aim.dy);
 
   /// Dodge cooldown state, read by the HUD button.
   bool get canDodge => _dodge.isReady;
@@ -167,10 +172,30 @@ class Player extends PositionComponent
   }
 
   void _swing() {
-    final run = game.run;
+    final weapon = game.run.weaponClass;
     final dir = Vector2(_aim.dx, _aim.dy);
+    if (weapon.isRanged) {
+      _fireProjectile(weapon, dir);
+    } else {
+      _swingMelee(weapon, dir);
+    }
+  }
+
+  /// Rolls one attack's damage: variance, crit chance and crit damage.
+  ({double damage, bool crit}) _rollDamage() {
+    final run = game.run;
+    final crit = _rng.nextDouble() < run.critChance;
+    final variance = 0.9 + _rng.nextDouble() * 0.2;
+    var damage = run.attackDamage * variance;
+    if (crit) damage *= 1.6 + run.totalMods.critDamage;
+    return (damage: damage, crit: crit);
+  }
+
+  void _swingMelee(WeaponClass weapon, Vector2 dir) {
+    final run = game.run;
     final reach = run.attackRange;
     final cleave = run.has(AbilityKind.cleave);
+    final arcDot = cleave ? -2.0 : weapon.arcDot;
     final hit = <Enemy>{};
 
     for (final enemy in List<Enemy>.of(game.enemies)) {
@@ -178,23 +203,22 @@ class Player extends PositionComponent
       final toEnemy = enemy.position - position;
       final distance = toEnemy.length;
       if (distance > reach + enemy.radius) continue;
-      if (!cleave && distance > 0.001 && toEnemy.normalized().dot(dir) < 0.1) {
+      if (distance > 0.001 && toEnemy.normalized().dot(dir) < arcDot) {
         continue;
       }
 
-      final crit = _rng.nextDouble() < run.critChance;
-      final variance = 0.9 + _rng.nextDouble() * 0.2;
-      var damage = run.attackDamage * variance;
-      if (crit) damage *= 1.6 + run.mods.critDamage;
+      final roll = _rollDamage();
+      var damage = roll.damage;
       if (enemy.isSlowed) damage *= run.shatterBonus;
 
       final push = distance > 0.001 ? toEnemy / distance : dir;
-      _hitEnemy(enemy, damage, knockback: push * 170, crit: crit);
+      _hitEnemy(
+        enemy,
+        damage,
+        knockback: push * (170 * weapon.knockbackMul),
+        crit: roll.crit,
+      );
       hit.add(enemy);
-
-      final lifesteal = damage * run.mods.lifestealPct;
-      if (lifesteal > 0) run.heal(lifesteal);
-      _hitsSinceNova++;
     }
 
     if (run.has(AbilityKind.chain) && hit.isNotEmpty) {
@@ -202,13 +226,53 @@ class Player extends PositionComponent
     }
 
     if (hit.isNotEmpty) {
-      game.addShake(cleave ? 2.4 : 1.2, 0.1);
+      game.addShake(
+        cleave
+            ? 2.4
+            : (weapon == WeaponClass.daggers ? 0.8 : 1.2),
+        0.1,
+      );
     }
 
-    if (run.has(AbilityKind.nova) && _hitsSinceNova >= run.novaEvery) {
-      _hitsSinceNova = 0;
-      _releaseNova();
+    _checkNova();
+  }
+
+  /// Fires a staff bolt or bow arrow toward the aim direction.
+  void _fireProjectile(WeaponClass weapon, Vector2 dir) {
+    final roll = _rollDamage();
+    final normalized = dir.length2 > 0.001 ? dir.normalized() : Vector2(0, 1);
+    final isBow = weapon == WeaponClass.bow;
+    game.world.add(
+      HeroBolt(
+        position: position + normalized * 14,
+        direction: normalized,
+        damage: roll.damage,
+        crit: roll.crit,
+        speed: weapon.projectileSpeed,
+        pierce: weapon.pierce,
+        visual: isBow ? HeroBoltVisual.arrow : HeroBoltVisual.bolt,
+        color: weapon.color,
+        knockback: 120 * weapon.knockbackMul,
+      ),
+    );
+  }
+
+  /// Entry point for ranged projectiles so their hits run the exact same
+  /// on-hit effects (burn, chill, lifesteal, nova, chain) as melee swings.
+  void applyWeaponHit(
+    Enemy enemy,
+    double damage, {
+    required Vector2 knockback,
+    bool crit = false,
+  }) {
+    if (!enemy.isAlive) return;
+    final run = game.run;
+    final finalDamage = enemy.isSlowed ? damage * run.shatterBonus : damage;
+    _hitEnemy(enemy, finalDamage, knockback: knockback, crit: crit);
+    if (run.has(AbilityKind.chain)) {
+      _chainLightning(<Enemy>{enemy});
     }
+    _checkNova();
   }
 
   /// Applies one instance of damage plus every on-hit effect the run owns.
@@ -217,6 +281,7 @@ class Player extends PositionComponent
     double damage, {
     required Vector2 knockback,
     bool crit = false,
+    bool countForNova = true,
   }) {
     final run = game.run;
     enemy.takeDamage(damage, knockback: knockback);
@@ -226,11 +291,23 @@ class Player extends PositionComponent
       crit ? const Color(0xFFFFD84D) : const Color(0xFFFFE9C2),
     );
 
+    final lifesteal = damage * run.totalMods.lifestealPct;
+    if (lifesteal > 0) run.heal(lifesteal);
+
     if (run.has(AbilityKind.burn)) {
       enemy.applyBurn(dps: run.burnDps, duration: run.burnDuration);
     }
     if (run.has(AbilityKind.chill)) {
       enemy.applySlow(factor: run.slowFactor, duration: run.slowDuration);
+    }
+    if (countForNova) _hitsSinceNova++;
+  }
+
+  void _checkNova() {
+    final run = game.run;
+    if (run.has(AbilityKind.nova) && _hitsSinceNova >= run.novaEvery) {
+      _hitsSinceNova = 0;
+      _releaseNova();
     }
   }
 
@@ -279,6 +356,7 @@ class Player extends PositionComponent
         enemy,
         run.attackDamage * 1.1,
         knockback: _awayFrom(enemy.position) * 200,
+        countForNova: false,
       );
     }
   }
@@ -757,23 +835,37 @@ class Player extends PositionComponent
       }
     }
 
-    // Swing arc (a full ring when the cleave card is owned).
+    // Swing arc (a full ring when the cleave card is owned). Ranged weapons
+    // show a small cast ring instead of a melee arc.
     if (_slashTimer > 0) {
       final t = 1 - _slashTimer / 0.16;
-      final reach = game.run.attackRange;
-      _slashPaint.color = Color.fromRGBO(255, 255, 255, (1 - t) * 0.9);
-      _slashPaint.strokeWidth = 3 + (1 - t) * 3;
-      if (game.run.has(AbilityKind.cleave)) {
-        canvas.drawCircle(bodyCenter, reach * 0.92, _slashPaint);
+      final run = game.run;
+      final weapon = run.weaponClass;
+      if (weapon.isRanged) {
+        _slashPaint.color = weapon.color.withValues(alpha: (1 - t) * 0.85);
+        _slashPaint.strokeWidth = 2 + (1 - t) * 2.5;
+        canvas.drawCircle(bodyCenter, 9 + t * 12, _slashPaint);
       } else {
-        final angle = math.atan2(_aim.dy, _aim.dx);
-        canvas.drawArc(
-          Rect.fromCircle(center: bodyCenter, radius: reach * 0.92),
-          angle - 1.15 + t * 0.35,
-          1.5,
-          false,
-          _slashPaint,
-        );
+        final reach = run.attackRange.clamp(30.0, 120.0).toDouble();
+        _slashPaint.color = Color.fromRGBO(255, 255, 255, (1 - t) * 0.9);
+        _slashPaint.strokeWidth = 3 + (1 - t) * 3;
+        if (run.has(AbilityKind.cleave)) {
+          canvas.drawCircle(bodyCenter, reach * 0.92, _slashPaint);
+        } else {
+          final angle = math.atan2(_aim.dy, _aim.dx);
+          final sweep = weapon == WeaponClass.spear
+              ? 0.5
+              : weapon == WeaponClass.daggers
+              ? 2.4
+              : 1.5;
+          canvas.drawArc(
+            Rect.fromCircle(center: bodyCenter, radius: reach * 0.92),
+            angle - sweep / 2 + t * 0.35,
+            sweep,
+            false,
+            _slashPaint,
+          );
+        }
       }
     }
   }

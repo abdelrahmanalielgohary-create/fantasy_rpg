@@ -4,11 +4,11 @@ import 'package:flutter/material.dart';
 
 import '../../core/save_manager.dart';
 import '../../core/talents.dart';
-import '../../domain/entities/hero.dart';
+import '../../core/hero.dart';
 
 /// Per-hero talent tree drawn as a radial constellation.
 ///
-/// Every hero owns a separate tree (12 nodes: 3 branches × 4 tiers). The layout
+/// Every hero owns a separate tree (15 nodes: 3 branches × 5 tiers). The layout
 /// is the Nioh-style web: one hub in the middle, three arms, faint orbit rings,
 /// and constellation dust behind the interactive nodes.
 ///
@@ -433,7 +433,13 @@ class _TalentTree extends StatelessWidget {
   /// screen gets the same constellation proportions.
   static const double _boardSide = 640;
 
-  static const List<double> _radiusFactors = <double>[0.34, 0.55, 0.72, 0.90];
+  static const List<double> _radiusFactors = <double>[
+    0.27,
+    0.42,
+    0.57,
+    0.72,
+    0.88,
+  ];
 
   Map<String, Offset> _positions() {
     const center = Offset(_boardSide / 2, _boardSide / 2);
@@ -1139,7 +1145,13 @@ class _ConstellationPainter extends CustomPainter {
     TalentBranch.swift: 5 * math.pi / 6,
   };
 
-  static const List<double> _radiusFactors = <double>[0.34, 0.55, 0.72, 0.90];
+  static const List<double> _radiusFactors = <double>[
+    0.27,
+    0.42,
+    0.57,
+    0.72,
+    0.88,
+  ];
 
   @override
   void paint(Canvas canvas, Size size) {

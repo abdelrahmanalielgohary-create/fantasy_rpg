@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../core/palette.dart';
-import '../features/combat/relic_system.dart';
+import '../game/combat/relic_system.dart';
 import '../game/run/run_state.dart';
 
 /// In-run HUD: wave / level / health / xp plus the touch ultimate attack button.
@@ -60,6 +60,20 @@ class HudOverlay extends StatelessWidget {
                 child: Center(child: _ComboBadge(run: run)),
               ),
             ),
+            if (run.lootToast != null)
+              Positioned(
+                top: 54.h,
+                left: 0,
+                right: 0,
+                child: IgnorePointer(
+                  child: Center(
+                    child: _LootToast(
+                      message: run.lootToast!,
+                      color: run.loadout.weapon.color,
+                    ),
+                  ),
+                ),
+              ),
             Positioned(
               right: 22.w,
               bottom: 112.h,
@@ -143,6 +157,34 @@ class _StatsPanel extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           _Bar(fraction: run.xpFraction, height: 6, color: Palette.accent),
+          const SizedBox(height: 7),
+          _WeaponRow(run: run),
+          if (run.activeChallenge != null) ...[
+            const SizedBox(height: 6),
+            Row(
+              key: const ValueKey<String>('hud_daily_challenge'),
+              children: [
+                const Icon(
+                  Icons.local_fire_department_rounded,
+                  size: 11,
+                  color: Color(0xFFE3B04B),
+                ),
+                const SizedBox(width: 4),
+                Expanded(
+                  child: Text(
+                    'تحدي اليوم: ${run.activeChallenge!.name}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 9,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFFE3B04B),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
           if (run.relics.count > 0) ...[
             const SizedBox(height: 7),
             Wrap(
@@ -154,6 +196,81 @@ class _StatsPanel extends StatelessWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+class _WeaponRow extends StatelessWidget {
+  const _WeaponRow({required this.run});
+
+  final RunState run;
+
+  @override
+  Widget build(BuildContext context) {
+    final weapon = run.loadout.weapon;
+    return Row(
+      children: [
+        Container(
+          width: 7,
+          height: 7,
+          decoration: BoxDecoration(color: weapon.color, shape: BoxShape.circle),
+        ),
+        const SizedBox(width: 5),
+        Expanded(
+          child: Text(
+            weapon.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 9.5,
+              fontWeight: FontWeight.w800,
+              color: weapon.color,
+            ),
+          ),
+        ),
+        if (run.weaponAffinityActive) ...[
+          const Icon(
+            Icons.auto_awesome,
+            size: 10,
+            color: Color(0xFFFFD84D),
+          ),
+          const SizedBox(width: 2),
+        ],
+        Text(
+          run.weaponClass.label,
+          style: const TextStyle(fontSize: 8.5, color: Palette.textDim),
+        ),
+      ],
+    );
+  }
+}
+
+class _LootToast extends StatelessWidget {
+  const _LootToast({required this.message, required this.color});
+
+  final String message;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xE61A1725),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: color.withValues(alpha: 0.85), width: 1.4),
+        boxShadow: [
+          BoxShadow(color: color.withValues(alpha: 0.3), blurRadius: 12),
+        ],
+      ),
+      child: Text(
+        message,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w900,
+          color: color,
+        ),
       ),
     );
   }

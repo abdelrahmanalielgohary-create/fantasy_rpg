@@ -161,7 +161,7 @@ void main() {
       );
 
       expect(find.textContaining('إجمالي مكافآت آرثر'), findsOneWidget);
-      expect(progress.hpFlatFor('arthur'), 30 + 60 + 100);
+      expect(progress.hpFlatFor('arthur'), 30 + 60 + 100 + 160);
       expect(progress.hpFlatFor('steve'), 0);
       expect(tester.takeException(), isNull);
     });

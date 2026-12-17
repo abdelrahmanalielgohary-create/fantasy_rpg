@@ -2,10 +2,13 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/meta_stats.dart';
+import '../../core/quests.dart';
+
 /// Data Source Layer: Local Save Data Source handling SharedPreferences
 /// persistence with schema versioning and safe migration.
 class LocalSaveDataSource {
-  static const int currentSaveVersion = 2;
+  static const int currentSaveVersion = 5;
 
   static const String _keySaveVersion = 'save_version';
   static const String _keyUnlockedStage = 'unlocked_stage';
@@ -20,6 +23,13 @@ class LocalSaveDataSource {
   static const String _keyPetsLevels = 'pets_levels';
   static const String _keySelectedPet = 'selected_pet';
   static const String _keyWaveDensity = 'wave_density';
+  static const String _keySelectedArena = 'selected_arena';
+  static const String _keyUnlockedArenas = 'unlocked_arenas';
+  static const String _keyEquipmentOwned = 'equipment_owned';
+  static const String _keyEquipmentEquipped = 'equipment_equipped';
+  static const String _keyMetaStats = 'meta_stats';
+  static const String _keyQuestLog = 'quest_log';
+  static const String _keyDailyChallenge = 'daily_challenge';
   static const String _keyBestWave = 'best_wave';
   static const String _keyBestKills = 'best_kills';
   static const String _keySfxEnabled = 'sfx_enabled';
@@ -202,6 +212,122 @@ class LocalSaveDataSource {
       await prefs.setStringList(_keyPetsUnlocked, unlocked.toList());
       await prefs.setString(_keyPetsLevels, jsonEncode(levels));
       await prefs.setString(_keySelectedPet, selected);
+    } catch (_) {}
+  }
+
+  Future<({String selected, Set<String> unlocked})> loadArenaData() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final unlocked = (prefs.getStringList(_keyUnlockedArenas) ?? <String>[])
+          .toSet();
+      final selected = prefs.getString(_keySelectedArena) ?? 'castle';
+      return (selected: selected, unlocked: unlocked);
+    } catch (_) {
+      return (selected: 'castle', unlocked: <String>{});
+    }
+  }
+
+  Future<void> saveArenaData({
+    required String selected,
+    required Set<String> unlocked,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_keySelectedArena, selected);
+      await prefs.setStringList(_keyUnlockedArenas, unlocked.toList());
+    } catch (_) {}
+  }
+
+  Future<({Set<String> owned, Map<String, String> equipped})>
+  loadEquipmentData() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final owned =
+          (prefs.getStringList(_keyEquipmentOwned) ?? <String>[]).toSet();
+      final equipped = <String, String>{};
+      final raw = prefs.getString(_keyEquipmentEquipped);
+      if (raw != null && raw.isNotEmpty) {
+        final decoded = jsonDecode(raw);
+        if (decoded is Map<String, dynamic>) {
+          for (final entry in decoded.entries) {
+            final value = entry.value;
+            if (value is String) equipped[entry.key] = value;
+          }
+        }
+      }
+      return (owned: owned, equipped: equipped);
+    } catch (_) {
+      return (owned: <String>{}, equipped: <String, String>{});
+    }
+  }
+
+  Future<void> saveEquipmentData({
+    required Set<String> owned,
+    required Map<String, String> equipped,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_keyEquipmentOwned, owned.toList());
+      await prefs.setString(_keyEquipmentEquipped, jsonEncode(equipped));
+    } catch (_) {}
+  }
+
+  // --- Meta progression (schema v5): lifetime stats, quests, daily challenge -
+
+  Future<
+    ({
+      MetaStats stats,
+      QuestLog quests,
+      DailyChallengeState dailyChallenge,
+    })
+  >
+  loadMetaData() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      Map<String, dynamic>? decode(String key) {
+        final raw = prefs.getString(key);
+        if (raw == null || raw.isEmpty) return null;
+        try {
+          final decoded = jsonDecode(raw);
+          return decoded is Map<String, dynamic> ? decoded : null;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      final statsJson = decode(_keyMetaStats);
+      final questJson = decode(_keyQuestLog);
+      final dailyJson = decode(_keyDailyChallenge);
+      return (
+        stats: statsJson == null ? MetaStats() : MetaStats.fromJson(statsJson),
+        quests: questJson == null ? QuestLog() : QuestLog.fromJson(questJson),
+        dailyChallenge: dailyJson == null
+            ? DailyChallengeState()
+            : DailyChallengeState.fromJson(dailyJson),
+      );
+    } catch (_) {
+      return (
+        stats: MetaStats(),
+        quests: QuestLog(),
+        dailyChallenge: DailyChallengeState(),
+      );
+    }
+  }
+
+  Future<void> saveMetaData({
+    required MetaStats stats,
+    required QuestLog quests,
+    required DailyChallengeState dailyChallenge,
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_keySaveVersion, currentSaveVersion);
+      await prefs.setString(_keyMetaStats, jsonEncode(stats.toJson()));
+      await prefs.setString(_keyQuestLog, jsonEncode(quests.toJson()));
+      await prefs.setString(
+        _keyDailyChallenge,
+        jsonEncode(dailyChallenge.toJson()),
+      );
     } catch (_) {}
   }
 

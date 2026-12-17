@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/meta_stats.dart';
 import '../../core/save_manager.dart';
 import '../../game/run/run_state.dart';
-import '../../domain/entities/hero.dart';
+import '../../game/world/arena.dart';
+import 'arena_select.dart';
+import '../../core/hero.dart';
 
 class MainMenuScreen extends StatefulWidget {
   const MainMenuScreen({
@@ -13,6 +16,8 @@ class MainMenuScreen extends StatefulWidget {
     this.onWatchIntro,
     this.onSkillTree,
     this.onPets,
+    this.onEquipment,
+    this.onProgress,
   });
 
   final RunState run;
@@ -20,6 +25,8 @@ class MainMenuScreen extends StatefulWidget {
   final VoidCallback? onWatchIntro;
   final VoidCallback? onSkillTree;
   final VoidCallback? onPets;
+  final VoidCallback? onEquipment;
+  final VoidCallback? onProgress;
 
   @override
   State<MainMenuScreen> createState() => _MainMenuScreenState();
@@ -139,44 +146,50 @@ class _MainMenuScreenState extends State<MainMenuScreen>
             SafeArea(
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 40,
-                  vertical: 16,
+                  horizontal: 20,
+                  vertical: 8,
                 ),
                 child: Row(
                   children: [
                     // Left Column: Hero Summoning Pedestal & Selector
                     Expanded(
                       flex: 5,
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          const Spacer(),
-                          // Pedestal and Hero
-                          AnimatedBuilder(
-                            animation: _glowController,
-                            builder: (context, child) {
-                              return CustomPaint(
-                                size: const Size(120, 120),
-                                painter: _HeroPedestalPainter(
-                                  hero: hero,
-                                  glow: _glowController.value,
-                                ),
-                              );
-                            },
+                      child: Center(
+                        child: SingleChildScrollView(
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              const SizedBox(height: 4),
+                              // Pedestal and Hero
+                              AnimatedBuilder(
+                                animation: _glowController,
+                                builder: (context, child) {
+                                  return CustomPaint(
+                                    size: const Size(100, 100),
+                                    painter: _HeroPedestalPainter(
+                                      hero: hero,
+                                      glow: _glowController.value,
+                                    ),
+                                  );
+                                },
+                              ),
+                              const SizedBox(height: 4),
+                              _buildStageSelector(),
+                              const SizedBox(height: 4),
+                              _buildDensitySelector(),
+                              const SizedBox(height: 4),
+                              _buildArenaSelector(),
+                              const SizedBox(height: 4),
+                              // Hero Name Badge: ◀ ستيف ▶
+                              _buildHeroSelector(hero),
+                              const SizedBox(height: 4),
+                            ],
                           ),
-                          const SizedBox(height: 4),
-                          _buildStageSelector(),
-                          const SizedBox(height: 6),
-                          _buildDensitySelector(),
-                          const SizedBox(height: 6),
-                          // Hero Name Badge: ◀ ستيف ▶
-                          _buildHeroSelector(hero),
-                          const Spacer(),
-                        ],
+                        ),
                       ),
                     ),
 
-                    const Spacer(flex: 1),
+                    const SizedBox(width: 12),
 
                     // Right Column: Title & Main Buttons
                     Expanded(
@@ -192,6 +205,8 @@ class _MainMenuScreenState extends State<MainMenuScreen>
                               _buildTitleBanner(),
                               const SizedBox(height: 6),
                               _buildCoinPill(),
+                              const SizedBox(height: 6),
+                              _buildDailyChallengeChip(),
                               const SizedBox(height: 6),
 
                               // Start Adventure Button
@@ -223,6 +238,31 @@ class _MainMenuScreenState extends State<MainMenuScreen>
                                   onPressed: widget.onPets!,
                                 ),
                               if (widget.onPets != null)
+                                const SizedBox(height: 6),
+
+                              // Equipment collection / loadout
+                              if (widget.onEquipment != null)
+                                _buildOrnateButton(
+                                  label: 'العتاد',
+                                  icon: Icons.shield_rounded,
+                                  isPrimary: false,
+                                  onPressed: widget.onEquipment!,
+                                ),
+                              if (widget.onEquipment != null)
+                                const SizedBox(height: 6),
+
+                              // Quests / achievements / lifetime stats
+                              if (widget.onProgress != null)
+                                _buildOrnateButton(
+                                  label: widget.run.claimableCount > 0
+                                      ? 'التقدم والمهام · ${widget.run.claimableCount}'
+                                      : 'التقدم والمهام',
+                                  icon: Icons.emoji_events_rounded,
+                                  isPrimary: false,
+                                  fontSize: 13,
+                                  onPressed: widget.onProgress!,
+                                ),
+                              if (widget.onProgress != null)
                                 const SizedBox(height: 6),
 
                               // Settings Button
@@ -356,6 +396,57 @@ class _MainMenuScreenState extends State<MainMenuScreen>
     );
   }
 
+  Widget _buildDailyChallengeChip() {
+    final run = widget.run;
+    final today = DateTime.now();
+    final challenge = DailyChallenge.forDate(today);
+    final enabled = run.dailyChallenge.enabled;
+    final claimed = run.dailyChallenge.claimedOn(today);
+    final color = enabled
+        ? const Color(0xFFE3B04B)
+        : const Color(0xFF8C869B);
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: GestureDetector(
+        key: const ValueKey<String>('daily_challenge_chip'),
+        onTap: () => run.setDailyChallengeEnabled(!enabled),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: enabled ? 0.16 : 0.08),
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: color.withValues(alpha: 0.7)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                enabled
+                    ? Icons.local_fire_department_rounded
+                    : Icons.local_fire_department_outlined,
+                size: 14,
+                color: color,
+              ),
+              const SizedBox(width: 5),
+              Text(
+                enabled
+                    ? (claimed
+                          ? 'تحدي اليوم: ${challenge.name} · اتقبض ✓'
+                          : 'تحدي اليوم: ${challenge.name} · +${challenge.bonusCoins}')
+                    : 'تحدي اليوم مقفول: ${challenge.name}',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w800,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _buildDensitySelector() {
     final current = widget.run.waveDensity;
     final colors = <WaveDensity, Color>{
@@ -432,6 +523,52 @@ class _MainMenuScreenState extends State<MainMenuScreen>
     );
   }
 
+  Widget _buildArenaSelector() {
+    final arena = widget.run.selectedArena;
+    final palette = BiomePalette.of(arena.biome);
+    return GestureDetector(
+      onTap: () => showArenaPicker(context, widget.run),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+        decoration: BoxDecoration(
+          color: const Color(0xCC15131E),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: palette.accent.withValues(alpha: 0.65)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.map_rounded, size: 14, color: palette.accent),
+            const SizedBox(width: 6),
+            const Text(
+              'الساحة',
+              style: TextStyle(
+                fontSize: 9.5,
+                fontWeight: FontWeight.w800,
+                color: Color(0xFF9A93AD),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              arena.name,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w900,
+                color: palette.accent,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Icon(
+              Icons.expand_more_rounded,
+              size: 14,
+              color: palette.accent.withValues(alpha: 0.8),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildStageSelector() {
     final unlocked = widget.run.unlockedStage;
     final selected = widget.run.selectedStage;
@@ -472,7 +609,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
                 selected == 1
                     ? 'المرحلة 1: قلعة الظلام'
                     : (isStage2Unlocked
-                          ? 'المرحلة 2: غابة الجوبلن'
+                          ? 'المرحلة 2: الساحة الملعونة'
                           : '🔒 Stage 2 مغلقة'),
                 style: TextStyle(
                   fontSize: 9,
@@ -581,6 +718,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
     required IconData icon,
     required bool isPrimary,
     required VoidCallback onPressed,
+    double fontSize = 15,
   }) {
     return SizedBox(
       width: 200,
@@ -614,9 +752,13 @@ class _MainMenuScreenState extends State<MainMenuScreen>
           children: [
             Icon(icon, size: 20),
             const SizedBox(width: 8),
-            Text(
-              label,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: fontSize, fontWeight: FontWeight.bold),
+              ),
             ),
           ],
         ),

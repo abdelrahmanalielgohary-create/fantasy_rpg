@@ -1,5 +1,8 @@
 import '../data/datasources/local_save_data_source.dart';
+import '../game/equipment/equipment.dart';
+import 'meta_stats.dart';
 import 'pets.dart';
+import 'quests.dart';
 import 'talents.dart';
 
 /// Single entry point for everything persisted with `SharedPreferences`.
@@ -26,15 +29,24 @@ class SaveManager {
       PetProgress pets,
       int bestWave,
       int bestKills,
+      String arenaId,
+      Set<String> unlockedArenas,
+      EquipmentLoadout equipment,
       bool sfxEnabled,
       bool musicEnabled,
       bool screenShakeEnabled,
+      MetaStats stats,
+      QuestLog quests,
+      DailyChallengeState dailyChallenge,
     })
   >
   loadAll() async {
     final progress = await _data.loadProgress();
     final talentData = await _data.loadTalentData();
     final petData = await _data.loadPetData();
+    final arenaData = await _data.loadArenaData();
+    final equipmentData = await _data.loadEquipmentData();
+    final metaData = await _data.loadMetaData();
     final best = await _data.loadBestRun();
     final settings = await _data.loadSettings();
 
@@ -46,6 +58,13 @@ class SaveManager {
     final petLevels = <PetType, int>{
       for (final e in petData.levels.entries) PetType.fromId(e.key): e.value,
     };
+
+    final equippedSlots = <EquipmentSlot, String>{};
+    for (final entry in equipmentData.equipped.entries) {
+      for (final slot in EquipmentSlot.values) {
+        if (slot.name == entry.key) equippedSlots[slot] = entry.value;
+      }
+    }
 
     return (
       unlockedStage: progress['unlockedStage'] as int,
@@ -64,11 +83,30 @@ class SaveManager {
       ),
       bestWave: best['wave'] ?? 0,
       bestKills: best['kills'] ?? 0,
+      arenaId: arenaData.selected,
+      unlockedArenas: arenaData.unlocked,
+      equipment: EquipmentLoadout(
+        owned: equipmentData.owned,
+        equipped: equippedSlots,
+      ),
       sfxEnabled: sfxEnabled,
       musicEnabled: musicEnabled,
       screenShakeEnabled: screenShakeEnabled,
+      stats: metaData.stats,
+      quests: metaData.quests,
+      dailyChallenge: metaData.dailyChallenge,
     );
   }
+
+  static Future<void> saveMetaData({
+    required MetaStats stats,
+    required QuestLog quests,
+    required DailyChallengeState dailyChallenge,
+  }) => _data.saveMetaData(
+    stats: stats,
+    quests: quests,
+    dailyChallenge: dailyChallenge,
+  );
 
   static Future<void> saveSettings({bool? sfx, bool? music, bool? shake}) {
     if (sfx != null) sfxEnabled = sfx;
@@ -114,6 +152,21 @@ class SaveManager {
     },
     selected: pets.selected.id,
   );
+
+  // --- Arenas --------------------------------------------------------------
+
+  static Future<void> saveArenaData({
+    required String selected,
+    required Set<String> unlocked,
+  }) => _data.saveArenaData(selected: selected, unlocked: unlocked);
+
+  // --- Equipment -----------------------------------------------------------
+
+  static Future<void> saveEquipment(EquipmentLoadout loadout) =>
+      _data.saveEquipmentData(
+        owned: loadout.owned,
+        equipped: loadout.equippedIds(),
+      );
 
   // --- Records -------------------------------------------------------------
 

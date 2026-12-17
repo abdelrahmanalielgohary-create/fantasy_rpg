@@ -3,7 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 
-import '../features/combat/relic_system.dart';
+import 'combat/relic_system.dart';
 import 'progression/abilities.dart';
 import 'progression/upgrade.dart';
 import 'rpg_game.dart';
@@ -39,6 +39,8 @@ class GameEngine extends ChangeNotifier {
   bool get isPlaying => _flow == GameFlow.playing;
 
   void _syncFlow() {
+    // Keep the menu's background in sync with the arena picked there.
+    if (!game.run.hasStarted) game.previewArena();
     final next = _computeFlow();
     if (next == _flow) return;
     _flow = next;

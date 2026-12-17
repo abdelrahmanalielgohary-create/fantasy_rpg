@@ -3,13 +3,10 @@ import 'dart:ui';
 
 import 'package:flame/components.dart';
 
-import '../core/pets.dart';
-import '../game/entities/enemy.dart';
-import '../game/rpg_game.dart';
-import '../game/world/movement.dart';
-
-export '../core/pets.dart';
-export '../game/entities/player.dart';
+import '../../core/pets.dart';
+import '../rpg_game.dart';
+import '../world/movement.dart';
+import 'enemy.dart';
 
 /// Small homing projectile used by the mini dragon.
 class PetBolt extends PositionComponent with HasGameReference<RpgGame> {
@@ -18,6 +15,8 @@ class PetBolt extends PositionComponent with HasGameReference<RpgGame> {
     required this.target,
     required this.damage,
     this.burnDps = 0,
+    this.splashRadius = 0,
+    this.splashDamage = 0,
     this.color = const Color(0xFFC9A0FF),
   }) : super(
          position: position,
@@ -29,6 +28,10 @@ class PetBolt extends PositionComponent with HasGameReference<RpgGame> {
   final Enemy target;
   final double damage;
   final double burnDps;
+
+  /// Mythic mini-dragon bolts burst on impact and hit everything nearby.
+  final double splashRadius;
+  final double splashDamage;
   final Color color;
 
   static const double _speed = 280;
@@ -49,6 +52,21 @@ class PetBolt extends PositionComponent with HasGameReference<RpgGame> {
       target.takeDamage(damage, knockback: to / math.max(distance, 1) * 45);
       if (burnDps > 0) {
         target.applyBurn(dps: burnDps, duration: 2.4);
+      }
+      if (splashRadius > 0) {
+        for (final other in List<Enemy>.of(game.enemies)) {
+          if (identical(other, target) || !other.isAlive) continue;
+          if (other.position.distanceTo(target.position) > splashRadius) {
+            continue;
+          }
+          other.takeDamage(splashDamage, knockback: Vector2.zero());
+        }
+        game.spawnShockwave(
+          target.position,
+          radius: splashRadius,
+          color: color,
+          lifetime: 0.3,
+        );
       }
       game.spawnHitSpark(target.position, color);
       game.spawnDamageText(target.position, damage);
@@ -79,6 +97,7 @@ class PetCompanion extends PositionComponent with HasGameReference<RpgGame> {
 
   PetType get type => game.run.pets.selected;
   int get level => game.run.pets.levelOf(type);
+  int get evolutionStage => game.run.pets.evolutionStage(type);
 
   double _attackTimer = 0.8;
   double _supportTimer = 2.0;
@@ -154,10 +173,15 @@ class PetCompanion extends PositionComponent with HasGameReference<RpgGame> {
         }
       }
       if (_healTimer <= 0) {
-        _healTimer = math.max(5.5, 9.5 - (level - 1) * 0.8);
-        final healAmt = 6.0 + (level - 1) * 2.0;
+        _healTimer = math.max(4.5, 9.5 - (level - 1) * 0.7);
+        final stageMul = evolutionStage >= 2 ? 1.5 : 1.0;
+        final healAmt = (6.0 + (level - 1) * 2.0) * stageMul;
         if (game.run.hp < game.run.maxHp) {
           game.run.heal(healAmt);
+          if (evolutionStage >= 2) {
+            // Mythic spirit: healing also empowers the hero's next strikes.
+            game.run.applyPetAttackSpeedBuff(0.10, 2.0);
+          }
           game.spawnShockwave(
             player.position,
             radius: 44,
@@ -202,6 +226,21 @@ class PetCompanion extends PositionComponent with HasGameReference<RpgGame> {
             color: const Color(0xFFE8E4F0),
             lifetime: 0.25,
           );
+          if (evolutionStage >= 2) {
+            // Mythic wolf: the howl also rips through nearby enemies.
+            for (final other in List<Enemy>.of(game.enemies)) {
+              if (identical(other, enemy) || !other.isAlive) continue;
+              if (other.position.distanceTo(position) <= 78) {
+                other.takeDamage(_damage * 0.8, knockback: Vector2.zero());
+              }
+            }
+            game.spawnShockwave(
+              position,
+              radius: 78,
+              color: const Color(0xFFFFD84D),
+              lifetime: 0.35,
+            );
+          }
         }
         break;
 
@@ -218,7 +257,7 @@ class PetCompanion extends PositionComponent with HasGameReference<RpgGame> {
         );
         game.spawnDamageText(enemy.position, dmg, crit: isLuckyClaw);
         if (isLuckyClaw) {
-          game.run.addBonusCoins(1);
+          game.run.addBonusCoins(evolutionStage >= 2 ? 2 : 1);
         }
         break;
 
@@ -231,6 +270,8 @@ class PetCompanion extends PositionComponent with HasGameReference<RpgGame> {
             target: enemy,
             damage: isBreath ? _damage * 1.35 : _damage,
             burnDps: burnDps,
+            splashRadius: evolutionStage >= 2 ? 52 : 0,
+            splashDamage: evolutionStage >= 2 ? _damage * 0.6 : 0,
             color: isBreath ? const Color(0xFFFF7A33) : const Color(0xFFC9A0FF),
           ),
         );

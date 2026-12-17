@@ -6,14 +6,22 @@ import 'room.dart';
 
 /// Breadth-first search over the room's tile grid.
 ///
-/// The arena is 30x20 tiles, so a full search is ~600 nodes — cheap enough to
-/// re-run a couple of times per second for every enemy. That is what stops
-/// mobs from grinding against a wall when the player stands on the other side
-/// of it: they get a real route around the obstacle instead of a straight line.
+/// The arenas are 28x18 .. 34x20 tiles, so a full search is a few hundred
+/// nodes — cheap enough to re-run a couple of times per second for every
+/// enemy. That is what stops mobs from grinding against a wall when the player
+/// stands on the other side of it: they get a real route around the obstacle
+/// instead of a straight line.
+///
+/// The scratch buffers are allocated once per map and reused, so pathing a
+/// crowd of enemies does not allocate per call.
 class PathFinder {
   PathFinder(this.room);
 
   final Room room;
+
+  Uint8List? _visited;
+  Int32List? _previous;
+  Int32List? _queue;
 
   static const List<(int, int)> _neighbours = <(int, int)>[
     (1, 0),
@@ -21,6 +29,14 @@ class PathFinder {
     (0, 1),
     (0, -1),
   ];
+
+  void _ensureBuffers(int total) {
+    if (_visited == null || _visited!.length != total) {
+      _visited = Uint8List(total);
+      _previous = Int32List(total);
+      _queue = Int32List(total);
+    }
+  }
 
   /// Tile centres from just after [from] up to the tile containing [to].
   ///
@@ -40,9 +56,10 @@ class PathFinder {
     if (room.isSolidCell(goalCol, goalRow)) return const <Vector2>[];
 
     final total = cols * rows;
-    final visited = Uint8List(total);
-    final previous = Int32List(total)..fillRange(0, total, -1);
-    final queue = Int32List(total);
+    _ensureBuffers(total);
+    final visited = _visited!..fillRange(0, total, 0);
+    final previous = _previous!..fillRange(0, total, -1);
+    final queue = _queue!;
     var head = 0;
     var tail = 0;
     queue[tail++] = start;

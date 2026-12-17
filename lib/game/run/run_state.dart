@@ -2,15 +2,19 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import '../../core/meta_stats.dart';
 import '../../core/pets.dart';
+import '../../core/quests.dart';
 import '../../core/save_manager.dart';
 import '../../core/save_storage.dart';
 import '../../core/talents.dart';
-import '../../domain/entities/hero.dart';
-import '../../features/combat/combo_manager.dart';
-import '../../features/combat/relic_system.dart';
+import '../../core/hero.dart';
+import '../combat/combo_manager.dart';
+import '../combat/relic_system.dart';
+import '../equipment/equipment.dart';
 import '../progression/abilities.dart';
 import '../progression/upgrade.dart';
+import '../world/arena.dart';
 
 /// Controls how dense enemy waves (and coin payouts) are.
 enum WaveDensity {
@@ -64,6 +68,8 @@ class RunState extends ChangeNotifier {
   int _unlockedStage = 1;
   int _selectedStage = 1;
   WaveDensity _waveDensity = WaveDensity.normal;
+  String _selectedArenaId = ArenaCatalog.defaultArena.id;
+  final Set<String> _unlockedArenas = ArenaCatalog.freeIds;
 
   double _hp = 100;
   int _level = 1;
@@ -102,10 +108,50 @@ class RunState extends ChangeNotifier {
   /// Permanent pet unlocks, levels, and active companion.
   PetProgress pets = PetProgress();
 
+  /// Permanent equipment collection and loadout (weapons / armor / charms).
+  EquipmentLoadout loadout = EquipmentLoadout.starter();
+
+  /// Lifetime counters, daily quests and the optional daily challenge.
+  MetaStats stats = MetaStats();
+  QuestLog quests = QuestLog();
+  DailyChallengeState dailyChallenge = DailyChallengeState();
+
+  final math.Random _lootRandom = math.Random();
+  String? _lootToast;
+  double _lootToastTimer = 0;
+
+  // Per-run counters folded into [stats] at payout. The "at last payout"
+  // mirrors keep Stage 1 → Stage 2 payouts from double-counting.
+  int _bossKills = 0;
+  int _ultimatesUsed = 0;
+  int _chestsOpened = 0;
+  int _equipmentFound = 0;
+  int _bossKillsAtLastPayout = 0;
+  int _ultimatesAtLastPayout = 0;
+  int _chestsAtLastPayout = 0;
+  int _equipmentAtLastPayout = 0;
+  int _essenceAtLastPayout = 0;
+
   int bestWave = 0;
   int bestKills = 0;
   int _lastCoinsAwarded = 0;
+  int _killsAtLastPayout = 0;
   double _xpGainAccumulator = 0;
+  double _tickNotifyAccumulator = 0;
+  bool _disposed = false;
+
+  /// Continuous per-frame systems (regen, ultimate cooldown) only wake the UI
+  /// tree at ~20 Hz instead of every frame; state transitions still notify
+  /// immediately. Keeps the HUD and overlay stack from rebuilding 60x/second.
+  static const double _tickNotifyInterval = 0.05;
+
+  void _notifyTick(double dt, {bool force = false}) {
+    _tickNotifyAccumulator += dt;
+    if (force || _tickNotifyAccumulator >= _tickNotifyInterval) {
+      _tickNotifyAccumulator = 0;
+      notifyListeners();
+    }
+  }
 
   /// Guards end-of-run rewards so they are paid exactly once.
   bool _rewardsPaid = false;
@@ -122,10 +168,21 @@ class RunState extends ChangeNotifier {
 
   void loadSavedProgress() {
     SaveManager.loadAll().then((data) {
+      // The save loads asynchronously; if the player already jumped into a run
+      // before it resolved we must not clobber the live run (HP, hero, stage).
+      if (_disposed || _hasStarted) return;
       _unlockedStage = data.unlockedStage;
       _selectedStage = math.min(data.selectedStage, data.unlockedStage);
       _stage = _selectedStage;
       _waveDensity = WaveDensity.fromId(data.waveDensity);
+      _unlockedArenas
+        ..clear()
+        ..addAll(ArenaCatalog.freeIds)
+        ..addAll(data.unlockedArenas);
+      final loadedArena = ArenaCatalog.byId(data.arenaId);
+      _selectedArenaId = _unlockedArenas.contains(loadedArena.id)
+          ? loadedArena.id
+          : ArenaCatalog.defaultArena.id;
 
       final hero = availableHeroes.firstWhere(
         (h) => h.id == data.heroId,
@@ -134,11 +191,22 @@ class RunState extends ChangeNotifier {
       _selectedHero = hero;
       talents = data.talents;
       pets = data.pets;
+      loadout = data.equipment;
+      stats = data.stats;
+      quests = data.quests;
+      dailyChallenge = data.dailyChallenge;
+      quests.ensureDay(DateTime.now(), stats);
       _hp = maxHp;
       bestWave = data.bestWave;
       bestKills = data.bestKills;
       notifyListeners();
     });
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 
   void selectStage(int s) {
@@ -154,6 +222,43 @@ class RunState extends ChangeNotifier {
     _waveDensity = density;
     SaveManager.saveWaveDensity(density.name);
     notifyListeners();
+  }
+
+  // --- Arenas --------------------------------------------------------------
+
+  ArenaDefinition get selectedArena => ArenaCatalog.byId(_selectedArenaId);
+
+  Set<String> get unlockedArenas => Set.unmodifiable(_unlockedArenas);
+
+  bool isArenaUnlocked(String id) => _unlockedArenas.contains(id);
+
+  /// Picks an already unlocked arena. Returns false when it is still locked.
+  bool selectArena(String id) {
+    final arena = ArenaCatalog.byId(id);
+    if (!_unlockedArenas.contains(arena.id)) return false;
+    if (_selectedArenaId == arena.id) return true;
+    _selectedArenaId = arena.id;
+    SaveManager.saveArenaData(selected: _selectedArenaId, unlocked: _unlockedArenas);
+    notifyListeners();
+    return true;
+  }
+
+  /// Buys a locked arena with coins and selects it right away.
+  bool unlockArena(String id) {
+    final arena = ArenaCatalog.byId(id);
+    if (_unlockedArenas.contains(arena.id)) return selectArena(arena.id);
+    if (arena.isFree) {
+      _unlockedArenas.add(arena.id);
+      return selectArena(arena.id);
+    }
+    if (talents.coins < arena.unlockCost) return false;
+    talents.coins -= arena.unlockCost;
+    _unlockedArenas.add(arena.id);
+    _selectedArenaId = arena.id;
+    SaveManager.saveTalents(talents);
+    SaveManager.saveArenaData(selected: _selectedArenaId, unlocked: _unlockedArenas);
+    notifyListeners();
+    return true;
   }
 
   void unlockNextStage() {
@@ -189,7 +294,9 @@ class RunState extends ChangeNotifier {
   double get ultimateCooldown => _ultimateCooldown;
   static const double maxUltimateCooldown = 4.5;
   double get effectiveUltimateCooldown =>
-      maxUltimateCooldown * talents.ultimateCooldownMulFor(_heroId);
+      maxUltimateCooldown *
+      talents.ultimateCooldownMulFor(_heroId) *
+      relics.ultimateCooldownMul;
   bool get canUseUltimate => _ultimateCooldown <= 0;
 
   void selectHero(HeroBlueprint hero) {
@@ -202,6 +309,102 @@ class RunState extends ChangeNotifier {
   /// Called by the skill tree after a purchase or hero switch.
   void talentsChanged() {
     _hp = math.min(_hp, maxHp);
+    notifyListeners();
+  }
+
+  // --- Meta progression: stats, quests, achievements, daily challenge -----
+
+  /// Today's active modifier, or null when the challenge is switched off.
+  DailyChallenge? get activeChallenge =>
+      dailyChallenge.enabled ? DailyChallenge.forDate(DateTime.now()) : null;
+
+  ProgressSnapshot get progressSnapshot => ProgressSnapshot(
+    stats: stats,
+    equipmentOwned: loadout.owned.length,
+    arenasUnlocked: _unlockedArenas.length,
+    petsUnlocked: pets.unlocked.length,
+    talentsUnlocked: talents.unlockedByHero.values.fold<int>(
+      0,
+      (sum, ids) => sum + ids.length,
+    ),
+  );
+
+  int get accountLevel => stats.accountLevel;
+
+  /// Makes sure the daily quest board matches today's date.
+  void ensureDailyQuests() => quests.ensureDay(DateTime.now(), stats);
+
+  /// Number of daily quests + achievements ready to be claimed (menu badge).
+  int get claimableCount {
+    ensureDailyQuests();
+    return quests.claimableDailyCount(stats, DateTime.now()) +
+        quests.claimableAchievementCount(progressSnapshot);
+  }
+
+  /// Turns the offline daily challenge on/off and persists the choice.
+  bool setDailyChallengeEnabled(bool enabled) {
+    if (dailyChallenge.enabled == enabled) return false;
+    dailyChallenge.enabled = enabled;
+    if (!_hasStarted) _hp = maxHp;
+    SaveManager.saveMetaData(
+      stats: stats,
+      quests: quests,
+      dailyChallenge: dailyChallenge,
+    );
+    notifyListeners();
+    return true;
+  }
+
+  /// Claims a completed daily quest. Returns the coin reward (0 if not ready).
+  int claimDailyQuest(String id) {
+    final now = DateTime.now();
+    quests.ensureDay(now, stats);
+    QuestDefinition? quest;
+    for (final q in QuestLog.dailyQuestsFor(now)) {
+      if (q.id == id) {
+        quest = q;
+        break;
+      }
+    }
+    if (quest == null) return 0;
+    final reward = quests.claimDaily(quest, stats);
+    if (reward <= 0) return 0;
+    talents.coins += reward;
+    SaveManager.saveTalents(talents);
+    SaveManager.saveMetaData(
+      stats: stats,
+      quests: quests,
+      dailyChallenge: dailyChallenge,
+    );
+    notifyListeners();
+    return reward;
+  }
+
+  /// Claims a completed achievement. Returns the coin reward (0 if not ready).
+  int claimAchievement(String id) {
+    QuestDefinition? achievement;
+    for (final a in allAchievements) {
+      if (a.id == id) {
+        achievement = a;
+        break;
+      }
+    }
+    if (achievement == null) return 0;
+    final reward = quests.claimAchievement(achievement, progressSnapshot);
+    if (reward <= 0) return 0;
+    talents.coins += reward;
+    SaveManager.saveTalents(talents);
+    SaveManager.saveMetaData(
+      stats: stats,
+      quests: quests,
+      dailyChallenge: dailyChallenge,
+    );
+    notifyListeners();
+    return reward;
+  }
+
+  void recordChestOpened() {
+    _chestsOpened++;
     notifyListeners();
   }
 
@@ -286,17 +489,26 @@ class RunState extends ChangeNotifier {
   void tickUltimate(double dt) {
     if (_ultimateCooldown > 0) {
       _ultimateCooldown = math.max(0, _ultimateCooldown - dt);
-      notifyListeners();
+      _notifyTick(dt, force: _ultimateCooldown <= 0);
     }
   }
 
   void triggerUltimate() {
     _ultimateCooldown = effectiveUltimateCooldown;
+    _ultimatesUsed++;
     notifyListeners();
   }
 
   DraftOffer? get draft => _draft;
   StatMods get mods => _mods;
+
+  /// Stat modifiers contributed by the currently equipped items.
+  StatMods get equipmentMods => loadout.mods;
+
+  /// Cards + relics + equipment. Every derived stat reads this so gear is
+  /// never forgotten by one formula while working in another.
+  StatMods get totalMods => _mods + equipmentMods;
+
   Map<String, int> get taken => Map.unmodifiable(_taken);
   Map<AbilityKind, int> get abilities => Map.unmodifiable(_abilities);
 
@@ -333,8 +545,12 @@ class RunState extends ChangeNotifier {
 
   double get maxHp {
     final flat =
-        _selectedHero.baseHp + talents.hpFlatFor(_heroId) + _mods.maxHpFlat;
-    return math.max(1, flat * (1 + talents.hpPctFor(_heroId)));
+        _selectedHero.baseHp + talents.hpFlatFor(_heroId) + totalMods.maxHpFlat;
+    final challengeMul = activeChallenge?.playerMaxHpMul ?? 1.0;
+    return math.max(
+      1,
+      flat * (1 + talents.hpPctFor(_heroId)) * challengeMul,
+    );
   }
 
   double get hpFraction => maxHp <= 0 ? 0 : (_hp / maxHp).clamp(0.0, 1.0);
@@ -344,32 +560,97 @@ class RunState extends ChangeNotifier {
       : (_waveKilledEnemies / _waveTotalEnemies).clamp(0.0, 1.0);
   bool get isDrafting => _draft != null;
 
-  /// Final damage per hit, after cards, hero talents, relics and combo streak.
+  // --- Weapons & equipment -------------------------------------------------
+
+  /// Hero identity: the weapon class each hero is trained with.
+  static const Map<String, WeaponClass> heroWeaponAffinity = {
+    'steve': WeaponClass.sword,
+    'alex': WeaponClass.staff,
+    'arthur': WeaponClass.spear,
+  };
+
+  WeaponClass get weaponClass => loadout.weaponClass;
+
+  WeaponClass? get preferredWeapon => heroWeaponAffinity[_heroId];
+
+  /// True when the equipped weapon matches the hero's fighting style.
+  bool get weaponAffinityActive => weaponClass == preferredWeapon;
+
+  double get weaponAffinityMul => weaponAffinityActive ? 1.12 : 1.0;
+
+  /// Ultimate damage/radius multiplier: combo tier + weapon rarity.
+  double get ultimatePower =>
+      1 + combo.tier * 0.12 + loadout.weapon.rarity.index * 0.08;
+
+  String? get lootToast => _lootToast;
+  double get lootToastRemaining => _lootToastTimer;
+
+  void showLootToast(String message) {
+    _lootToast = message;
+    _lootToastTimer = 2.6;
+    notifyListeners();
+  }
+
+  /// Equips an owned item and persists the loadout. Returns false if locked.
+  bool equipItem(String id) {
+    if (!loadout.equip(id)) return false;
+    SaveManager.saveEquipment(loadout);
+    if (!_hasStarted) _hp = maxHp;
+    notifyListeners();
+    return true;
+  }
+
+  /// Rolls an equipment drop for the collection. When every item is already
+  /// owned the drop converts into coins instead of wasting the reward.
+  EquipmentItem? grantRandomEquipment({bool boss = false}) {
+    final item = EquipmentCatalog.rollDrop(_lootRandom, loadout, boss: boss);
+    if (item == null) {
+      final coins = boss ? 30 : 8;
+      addBonusCoins(coins);
+      showLootToast('كل المعدات مكتملة · +$coins عملة');
+      return null;
+    }
+    loadout.grant(item.id);
+    _equipmentFound++;
+    SaveManager.saveEquipment(loadout);
+    showLootToast('حصلت على: ${item.name}');
+    return item;
+  }
+
+  /// Final damage per hit, after cards, hero talents, relics, combo, weapon
+  /// class, hero weapon affinity and the daily challenge modifier.
   double get attackDamage =>
       (_selectedHero.baseDamage + talents.damageFlatFor(_heroId)) *
-      (1 + talents.damagePctFor(_heroId) + _mods.damagePct) *
-      combo.multiplier;
+      (1 + talents.damagePctFor(_heroId) + totalMods.damagePct) *
+      combo.multiplier *
+      weaponClass.damageMul *
+      weaponAffinityMul *
+      (activeChallenge?.playerDamageMul ?? 1.0);
 
-  /// Seconds between attacks (attack speed + hero talents + pet howl buff).
+  /// Seconds between attacks (attack speed + hero talents + pet howl buff +
+  /// weapon class + a small combo-tier speed bonus).
   double get attackInterval =>
-      0.42 /
+      0.42 *
+      weaponClass.intervalMul /
       (1 +
-          _mods.attackSpeedPct +
+          totalMods.attackSpeedPct +
           talents.attackSpeedPctFor(_heroId) +
-          _petAttackSpeedBuff);
+          _petAttackSpeedBuff +
+          combo.tier * 0.05);
 
   double get moveSpeed =>
       (_selectedHero.baseSpeed + talents.speedFlatFor(_heroId)) *
-      (1 + _mods.moveSpeedPct);
+      (1 + totalMods.moveSpeedPct);
 
   /// Seconds between dodges, shortened by hero talents and relics.
   double get dodgeCooldown =>
       1.15 * talents.dodgeCooldownMulFor(_heroId) * relics.dodgeCooldownMul;
 
-  double get attackRange => 62 * (1 + _mods.rangePct);
+  double get attackRange =>
+      62 * weaponClass.reachMul * (1 + totalMods.rangePct);
 
   double get critChance =>
-      (_mods.critChance +
+      (totalMods.critChance +
               talents.critChanceFor(_heroId) +
               pets.passiveCritBonus)
           .clamp(0.0, 1.0);
@@ -392,15 +673,21 @@ class RunState extends ChangeNotifier {
   /// fractionally so even early combo streaks pay out), plus a boss bonus.
   void addKill({bool isBoss = false}) {
     _kills++;
+    if (isBoss) _bossKills++;
     combo.registerKill();
-    _coinRemainder += 1.0 * combo.multiplier * _waveDensity.coinMultiplier;
+    final challengeCoinMul = activeChallenge?.coinMul ?? 1.0;
+    _coinRemainder +=
+        1.0 *
+        combo.multiplier *
+        _waveDensity.coinMultiplier *
+        challengeCoinMul;
     final whole = _coinRemainder.floor();
     if (whole > 0) {
       _coinRemainder -= whole;
       _runCoins += whole;
     }
     if (isBoss) {
-      _runCoins += 15;
+      _runCoins += (15 * challengeCoinMul).round();
     }
     notifyListeners();
   }
@@ -423,6 +710,14 @@ class RunState extends ChangeNotifier {
       if (_petBuffTimer <= 0) {
         _petBuffTimer = 0;
         _petAttackSpeedBuff = 0;
+        dirty = true;
+      }
+    }
+    if (_lootToastTimer > 0) {
+      _lootToastTimer -= dt;
+      if (_lootToastTimer <= 0) {
+        _lootToastTimer = 0;
+        _lootToast = null;
         dirty = true;
       }
     }
@@ -449,13 +744,52 @@ class RunState extends ChangeNotifier {
     _payRewards(won: false);
   }
 
-  /// Pays end-of-run rewards (coins, records, lifetime kills) exactly once.
+  /// Pays end-of-run rewards (coins, records, lifetime stats, daily bonus and
+  /// account level-up rewards) exactly once per reward period.
   void _payRewards({required bool won}) {
     if (_rewardsPaid) return;
     _rewardsPaid = true;
 
+    final now = DateTime.now();
+    quests.ensureDay(now, stats);
+    final challenge = activeChallenge;
+    var dailyBonus = 0;
+    if (challenge != null && !dailyChallenge.claimedOn(now)) {
+      dailyBonus = challenge.bonusCoins;
+      dailyChallenge.markClaimed(now);
+    }
+
+    // Lifetime counters are stored additively, so only fold in what was
+    // earned since the previous payout (Stage 1 → Stage 2 keeps counters).
+    final killDelta = math.max(0, _kills - _killsAtLastPayout);
+    final bossDelta = math.max(0, _bossKills - _bossKillsAtLastPayout);
+    final ultDelta = math.max(0, _ultimatesUsed - _ultimatesAtLastPayout);
+    final chestDelta = math.max(0, _chestsOpened - _chestsAtLastPayout);
+    final essenceDelta = math.max(0, _totalEssence - _essenceAtLastPayout);
+    final equipDelta = math.max(0, _equipmentFound - _equipmentAtLastPayout);
+    final levelsGained = stats.addRun(
+      kills: killDelta,
+      bossKills: bossDelta,
+      wave: _wave,
+      bestCombo: combo.bestCount,
+      ultimates: ultDelta,
+      chests: chestDelta,
+      coinsEarned: _runCoins,
+      essence: essenceDelta,
+      equipmentFound: equipDelta,
+      won: won,
+      stage: _stage,
+    );
+    _killsAtLastPayout = _kills;
+    _bossKillsAtLastPayout = _bossKills;
+    _ultimatesAtLastPayout = _ultimatesUsed;
+    _chestsAtLastPayout = _chestsOpened;
+    _essenceAtLastPayout = _totalEssence;
+    _equipmentAtLastPayout = _equipmentFound;
+
     final victoryBonus = won ? 25 : 0;
-    final totalEarned = _runCoins + victoryBonus;
+    final levelBonus = levelsGained * MetaStats.levelUpReward;
+    final totalEarned = _runCoins + victoryBonus + dailyBonus + levelBonus;
     _lastCoinsAwarded = totalEarned;
     talents.coins += totalEarned;
 
@@ -463,7 +797,14 @@ class RunState extends ChangeNotifier {
     bestKills = math.max(bestKills, _kills);
     SaveManager.recordRun(wave: _wave, kills: _kills);
     SaveManager.saveTalents(talents);
-    SaveStorage.saveTotalKills(_kills);
+    SaveManager.saveMetaData(
+      stats: stats,
+      quests: quests,
+      dailyChallenge: dailyChallenge,
+    );
+    if (killDelta > 0) {
+      SaveStorage.saveTotalKills(killDelta);
+    }
   }
 
   void startWaveProgress(int total) {
@@ -484,7 +825,7 @@ class RunState extends ChangeNotifier {
   /// Called when an essence orb reaches the player.
   void addEssence(int amount, {bool fromKill = true}) {
     if (_gameOver) return;
-    final scaled = math.max(1, (amount * (1 + _mods.xpGainPct)).round());
+    final scaled = math.max(1, (amount * (1 + totalMods.xpGainPct)).round());
     _totalEssence += scaled;
     if (fromKill) {
       recordWaveKill();
@@ -506,7 +847,7 @@ class RunState extends ChangeNotifier {
     _level++;
     _pendingLevelUps++;
     _xp = 0;
-    _xpGainAccumulator += _mods.xpGainPct;
+    _xpGainAccumulator += totalMods.xpGainPct;
     while (_xpGainAccumulator >= 1.0) {
       _xpGainAccumulator -= 1.0;
       _level++;
@@ -558,7 +899,7 @@ class RunState extends ChangeNotifier {
     _hp = math.max(0, _hp - amount);
     if (_hp <= 0) {
       _gameOver = true;
-      combo.reset();
+      combo.breakStreak();
       _payRewards(won: false);
     }
     notifyListeners();
@@ -571,10 +912,10 @@ class RunState extends ChangeNotifier {
   }
 
   void tickRegen(double dt) {
-    if (_mods.regenPerSecond <= 0 || _gameOver) return;
+    if (totalMods.regenPerSecond <= 0 || _gameOver) return;
     if (_hp >= maxHp) return;
-    _hp = math.min(maxHp, _hp + _mods.regenPerSecond * dt);
-    notifyListeners();
+    _hp = math.min(maxHp, _hp + totalMods.regenPerSecond * dt);
+    _notifyTick(dt, force: _hp >= maxHp);
   }
 
   void reset() {
@@ -605,7 +946,20 @@ class RunState extends ChangeNotifier {
     relics.clear();
     _rewardsPaid = false;
     _lastCoinsAwarded = 0;
+    _killsAtLastPayout = 0;
+    _bossKills = 0;
+    _ultimatesUsed = 0;
+    _chestsOpened = 0;
+    _equipmentFound = 0;
+    _bossKillsAtLastPayout = 0;
+    _ultimatesAtLastPayout = 0;
+    _chestsAtLastPayout = 0;
+    _equipmentAtLastPayout = 0;
+    _essenceAtLastPayout = 0;
     _xpGainAccumulator = 0;
+    _tickNotifyAccumulator = 0;
+    _lootToast = null;
+    _lootToastTimer = 0;
     _hp = maxHp;
     notifyListeners();
   }

@@ -1,5 +1,5 @@
-import 'package:fantasy_rpg/entities/boss.dart';
-import 'package:fantasy_rpg/entities/player.dart' show PetCompanion;
+import 'package:fantasy_rpg/game/entities/boss.dart';
+import 'package:fantasy_rpg/game/entities/pet_companion.dart';
 import 'package:fantasy_rpg/game/entities/enemy.dart';
 import 'package:fantasy_rpg/game/rpg_game.dart';
 import 'package:flame/components.dart';
