@@ -133,6 +133,7 @@ class EquipmentItem {
     required this.rarity,
     this.mods = StatMods.zero,
     this.weaponClass,
+    this.minStage = 1,
   });
 
   final String id;
@@ -144,6 +145,9 @@ class EquipmentItem {
 
   /// Only set for [EquipmentSlot.weapon] items.
   final WeaponClass? weaponClass;
+
+  /// First stage whose loot table can contain this item. Starters use 0.
+  final int minStage;
 
   Color get color => rarityColor(rarity);
 }
@@ -168,6 +172,22 @@ class EquipmentCatalog {
     EquipmentSlot.charm: starterCharmId,
   };
 
+  /// Rarity weights for regular drops. The stage loot table can override them.
+  static const Map<Rarity, int> normalRarityWeights = <Rarity, int>{
+    Rarity.common: 55,
+    Rarity.rare: 35,
+    Rarity.epic: 8,
+    Rarity.legendary: 2,
+  };
+
+  /// Bosses favour the top of the table.
+  static const Map<Rarity, int> bossRarityWeights = <Rarity, int>{
+    Rarity.common: 10,
+    Rarity.rare: 35,
+    Rarity.epic: 40,
+    Rarity.legendary: 15,
+  };
+
   static const List<EquipmentItem> all = <EquipmentItem>[
     // --- Weapons ---------------------------------------------------------
     EquipmentItem(
@@ -177,6 +197,7 @@ class EquipmentCatalog {
       slot: EquipmentSlot.weapon,
       rarity: Rarity.common,
       weaponClass: WeaponClass.sword,
+      minStage: 0,
     ),
     EquipmentItem(
       id: 'flame_staff',
@@ -213,6 +234,7 @@ class EquipmentCatalog {
       rarity: Rarity.epic,
       weaponClass: WeaponClass.bow,
       mods: StatMods(critChance: 0.08, rangePct: 0.05),
+      minStage: 2,
     ),
     EquipmentItem(
       id: 'dawn_greatsword',
@@ -222,6 +244,7 @@ class EquipmentCatalog {
       rarity: Rarity.legendary,
       weaponClass: WeaponClass.sword,
       mods: StatMods(damagePct: 0.18, critDamage: 0.15),
+      minStage: 4,
     ),
     EquipmentItem(
       id: 'storm_staff',
@@ -231,6 +254,7 @@ class EquipmentCatalog {
       rarity: Rarity.legendary,
       weaponClass: WeaponClass.staff,
       mods: StatMods(damagePct: 0.12, attackSpeedPct: 0.15),
+      minStage: 4,
     ),
 
     // --- Armor -----------------------------------------------------------
@@ -241,6 +265,7 @@ class EquipmentCatalog {
       slot: EquipmentSlot.armor,
       rarity: Rarity.common,
       mods: StatMods(moveSpeedPct: 0.04),
+      minStage: 0,
     ),
     EquipmentItem(
       id: 'leather_vest',
@@ -257,6 +282,7 @@ class EquipmentCatalog {
       slot: EquipmentSlot.armor,
       rarity: Rarity.rare,
       mods: StatMods(maxHpFlat: 45),
+      minStage: 2,
     ),
     EquipmentItem(
       id: 'mage_robe',
@@ -265,6 +291,7 @@ class EquipmentCatalog {
       slot: EquipmentSlot.armor,
       rarity: Rarity.rare,
       mods: StatMods(maxHpFlat: 20, attackSpeedPct: 0.08),
+      minStage: 2,
     ),
     EquipmentItem(
       id: 'dragon_scale',
@@ -273,6 +300,7 @@ class EquipmentCatalog {
       slot: EquipmentSlot.armor,
       rarity: Rarity.epic,
       mods: StatMods(maxHpFlat: 70, damagePct: 0.08),
+      minStage: 3,
     ),
     EquipmentItem(
       id: 'titan_armor',
@@ -281,6 +309,7 @@ class EquipmentCatalog {
       slot: EquipmentSlot.armor,
       rarity: Rarity.legendary,
       mods: StatMods(maxHpFlat: 120, regenPerSecond: 1.0),
+      minStage: 4,
     ),
 
     // --- Charms ----------------------------------------------------------
@@ -291,6 +320,7 @@ class EquipmentCatalog {
       slot: EquipmentSlot.charm,
       rarity: Rarity.common,
       mods: StatMods(critDamage: 0.10),
+      minStage: 0,
     ),
     EquipmentItem(
       id: 'swift_feather',
@@ -307,6 +337,7 @@ class EquipmentCatalog {
       slot: EquipmentSlot.charm,
       rarity: Rarity.rare,
       mods: StatMods(critChance: 0.07, rangePct: 0.06),
+      minStage: 2,
     ),
     EquipmentItem(
       id: 'vampire_fang',
@@ -315,6 +346,7 @@ class EquipmentCatalog {
       slot: EquipmentSlot.charm,
       rarity: Rarity.epic,
       mods: StatMods(lifestealPct: 0.05, damagePct: 0.05),
+      minStage: 3,
     ),
     EquipmentItem(
       id: 'storm_amulet',
@@ -323,6 +355,7 @@ class EquipmentCatalog {
       slot: EquipmentSlot.charm,
       rarity: Rarity.epic,
       mods: StatMods(attackSpeedPct: 0.12, critChance: 0.05),
+      minStage: 3,
     ),
     EquipmentItem(
       id: 'phoenix_heart',
@@ -331,6 +364,7 @@ class EquipmentCatalog {
       slot: EquipmentSlot.charm,
       rarity: Rarity.legendary,
       mods: StatMods(maxHpFlat: 40, regenPerSecond: 1.5, damagePct: 0.08),
+      minStage: 5,
     ),
   ];
 
@@ -349,36 +383,33 @@ class EquipmentCatalog {
 
   /// Picks a random item the player does not own yet.
   ///
-  /// Boss drops favour higher rarities; normal drops are mostly common/rare.
+  /// When [stage] is supplied only items whose [EquipmentItem.minStage] is at
+  /// or below it can drop, which spreads the collection across stages. Boss
+  /// drops favour higher rarities; normal drops are mostly common/rare.
   static EquipmentItem? rollDrop(
     math.Random random,
     EquipmentLoadout loadout, {
     bool boss = false,
+    int? stage,
+    Map<Rarity, int>? weights,
   }) {
-    final pool = all.where((item) => !loadout.owns(item.id)).toList();
+    final pool = all
+        .where((item) => !loadout.owns(item.id))
+        .where((item) => stage == null || item.minStage <= stage)
+        .toList();
     if (pool.isEmpty) return null;
 
-    const normalWeights = <Rarity, int>{
-      Rarity.common: 55,
-      Rarity.rare: 35,
-      Rarity.epic: 8,
-      Rarity.legendary: 2,
-    };
-    const bossWeights = <Rarity, int>{
-      Rarity.common: 10,
-      Rarity.rare: 35,
-      Rarity.epic: 40,
-      Rarity.legendary: 15,
-    };
-    final weights = boss ? bossWeights : normalWeights;
+    final table = weights ?? (boss ? bossRarityWeights : normalRarityWeights);
 
     var total = 0;
     for (final item in pool) {
-      total += weights[item.rarity] ?? 1;
+      total += table[item.rarity] ?? 1;
     }
+    if (total <= 0) return pool[random.nextInt(pool.length)];
+
     var roll = random.nextInt(total);
     for (final item in pool) {
-      roll -= weights[item.rarity] ?? 1;
+      roll -= table[item.rarity] ?? 1;
       if (roll < 0) return item;
     }
     return pool.last;

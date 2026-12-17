@@ -4,6 +4,7 @@ import '../../core/meta_stats.dart';
 import '../entities/enemy.dart';
 import '../rpg_game.dart';
 import 'run_state.dart';
+import 'stages.dart';
 
 /// How one wave is built. Boss counts and normal enemy counts are separated so
 /// wave density and boss spawns can be tuned cleanly.
@@ -34,36 +35,45 @@ class WavePlan {
   /// Probability that a spawned enemy is an elite (tougher, gold ring).
   final double eliteChance;
 
-  static const int bossEvery = 5;
-
+  /// Builds a wave from the stage's own configuration.
+  ///
+  /// [density] multiplies **quantities only** (regular enemies + boss minions)
+  /// exactly once. HP, damage, speed, boss count and elite chance come from the
+  /// stage definition and are never touched by difficulty.
   factory WavePlan.forWave(
     int n, {
     int stage = 1,
-    WaveDensity density = WaveDensity.normal,
+    WaveDensity density = WaveDensity.easy,
     DailyChallenge? challenge,
   }) {
-    final bossWave = n % bossEvery == 0;
-    final stageMul = stage == 2 ? 1.35 : 1.0;
-    final countMul = challenge?.enemyCountMul ?? 1.0;
+    final stageDef = StageCatalog.forNumber(stage);
+    final spawn = stageDef.spawn;
+    final bossCfg = stageDef.boss;
+    final bossWave = n % bossCfg.every == 0;
+
+    final quantityMul =
+        density.enemyMultiplier * (challenge?.enemyCountMul ?? 1.0);
 
     final bosses = bossWave
-        ? (n >= 10 && stage == 2 ? 2 : 1) + density.bossBonusCount
+        ? bossCfg.baseCount + (n >= stageDef.waveCount ? bossCfg.finalWaveExtra : 0)
         : 0;
     final minions = bossWave
         ? math.min(
-            12,
-            ((2 + n ~/ 2) * density.enemyMultiplier * countMul).round(),
+            bossCfg.minionCap,
+            ((bossCfg.minionBase + n ~/ 2) * quantityMul).round(),
           )
         : 0;
     final regularCount = bossWave
         ? bosses
-        : ((10 + n * 4) * stageMul * density.enemyMultiplier * countMul)
+        : ((spawn.baseCount + n * spawn.countPerWave) *
+                  spawn.countMul *
+                  quantityMul)
               .round();
 
-    double hpMul = math.pow(1.20 * (stage == 2 ? 1.15 : 1.0), n - 1).toDouble();
-    double damageMul = math.pow(1.10 * (stage == 2 ? 1.10 : 1.0), n - 1)
-        .toDouble();
-    double speedMul = 1.0 + math.min<double>(0.25, (n - 1) * 0.015);
+    double hpMul = math.pow(spawn.hpGrowth, n - 1).toDouble();
+    double damageMul = math.pow(spawn.damageGrowth, n - 1).toDouble();
+    double speedMul =
+        1.0 + math.min<double>(spawn.maxSpeedBonus, (n - 1) * spawn.speedGrowth);
     if (challenge != null) {
       hpMul *= challenge.enemyHpMul;
       damageMul *= challenge.enemyDamageMul;
@@ -80,23 +90,23 @@ class WavePlan {
       bossWave: bossWave,
       speedMul: speedMul,
       eliteChance: n >= 4
-          ? math.min(0.18, (n - 3) * 0.015) * (stage == 2 ? 1.3 : 1.0)
+          ? math.min(0.18, (n - 3) * 0.015) * spawn.eliteMul
           : 0,
     );
   }
 
-  /// Enemy mix widens as the run goes on.
+  /// Enemy mix: the classic wave-based pick, filtered through the stage
+  /// roster so every stage has its own identity.
   EnemyKind pickKind(math.Random random, {bool boss = false, int stage = 1}) {
     if (boss) return EnemyKind.boss;
+    final roster = StageCatalog.forNumber(stage).roster;
+    final base = _pickBaseKind(random);
+    if (roster.contains(base)) return base;
+    return roster[random.nextInt(roster.length)];
+  }
+
+  EnemyKind _pickBaseKind(math.Random random) {
     final roll = random.nextDouble();
-    if (stage == 2) {
-      if (roll < 0.28) return EnemyKind.slime;
-      if (roll < 0.48) return EnemyKind.caster;
-      if (roll < 0.64) return EnemyKind.wisp;
-      if (roll < 0.80) return EnemyKind.brute;
-      if (roll < 0.90) return EnemyKind.archer;
-      return EnemyKind.bomber;
-    }
     if (number <= 2) return EnemyKind.slime;
     if (number <= 4) {
       return roll < 0.5
@@ -144,9 +154,10 @@ class WaveDirector {
   void _begin(int number) {
     wave = number;
     inBreak = false;
+    final stageDef = game.run.currentStage;
     _plan = WavePlan.forWave(
       number,
-      stage: game.run.stage,
+      stage: stageDef.number,
       density: game.run.waveDensity,
       challenge: game.run.activeChallenge,
     );
@@ -164,6 +175,23 @@ class WaveDirector {
     }
   }
 
+  /// Spawn cadence scales with difficulty so a 9x wave does not take nine
+  /// times as long to empty its queue. Total quantities stay exact.
+  double get _spawnInterval {
+    final plan = _plan;
+    if (plan == null) return 0.2;
+    final scale = math.sqrt(game.run.waveDensity.countScale.toDouble());
+    return (plan.bossWave ? 0.8 : 0.2) / scale;
+  }
+
+  /// Soft concurrency cap: the queue keeps its full count, but only this many
+  /// enemies are alive at once. Protects frame time without changing totals.
+  int get _maxAlive {
+    final base = game.run.currentStage.spawn.maxAlive;
+    final scale = game.run.waveDensity.countScale;
+    return (base * (1 + 0.35 * (scale - 1))).round();
+  }
+
   void update(double dt) {
     if (game.run.gameOver || game.run.gameWon) return;
 
@@ -178,7 +206,11 @@ class WaveDirector {
 
     _spawnTimer -= dt;
     if (_spawnTimer <= 0 && (_queued > 0 || _queuedMinions > 0)) {
-      _spawnTimer = plan.bossWave ? 0.8 : 0.2;
+      if (game.enemies.length >= _maxAlive) {
+        _spawnTimer = 0;
+        return;
+      }
+      _spawnTimer = _spawnInterval;
       if (_queued > 0) {
         _queued--;
         game.spawnEnemy(
@@ -205,7 +237,7 @@ class WaveDirector {
     }
 
     if (_queued == 0 && _queuedMinions == 0 && game.enemies.isEmpty) {
-      if (wave >= 10) {
+      if (wave >= game.run.currentStage.waveCount) {
         game.triggerVictory();
         return;
       }

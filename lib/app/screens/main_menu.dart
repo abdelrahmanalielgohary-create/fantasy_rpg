@@ -5,7 +5,7 @@ import '../../core/meta_stats.dart';
 import '../../core/save_manager.dart';
 import '../../game/run/run_state.dart';
 import '../../game/world/arena.dart';
-import 'arena_select.dart';
+import 'stage_select.dart';
 import '../../core/hero.dart';
 
 class MainMenuScreen extends StatefulWidget {
@@ -177,8 +177,6 @@ class _MainMenuScreenState extends State<MainMenuScreen>
                               _buildStageSelector(),
                               const SizedBox(height: 4),
                               _buildDensitySelector(),
-                              const SizedBox(height: 4),
-                              _buildArenaSelector(),
                               const SizedBox(height: 4),
                               // Hero Name Badge: ◀ ستيف ▶
                               _buildHeroSelector(hero),
@@ -450,8 +448,8 @@ class _MainMenuScreenState extends State<MainMenuScreen>
   Widget _buildDensitySelector() {
     final current = widget.run.waveDensity;
     final colors = <WaveDensity, Color>{
-      WaveDensity.normal: const Color(0xFF8AC6FF),
-      WaveDensity.intense: const Color(0xFFFF9F43),
+      WaveDensity.easy: const Color(0xFF8AC6FF),
+      WaveDensity.medium: const Color(0xFFFF9F43),
       WaveDensity.hell: const Color(0xFFE3534B),
     };
     return Container(
@@ -506,7 +504,7 @@ class _MainMenuScreenState extends State<MainMenuScreen>
                       ),
                     ),
                     Text(
-                      '×${density.enemyMultiplier.toStringAsFixed(2)}',
+                      '×${density.countScale}',
                       style: TextStyle(
                         fontSize: 7.5,
                         color: current == density
@@ -523,112 +521,67 @@ class _MainMenuScreenState extends State<MainMenuScreen>
     );
   }
 
-  Widget _buildArenaSelector() {
-    final arena = widget.run.selectedArena;
-    final palette = BiomePalette.of(arena.biome);
-    return GestureDetector(
-      onTap: () => showArenaPicker(context, widget.run),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-        decoration: BoxDecoration(
-          color: const Color(0xCC15131E),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: palette.accent.withValues(alpha: 0.65)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.map_rounded, size: 14, color: palette.accent),
-            const SizedBox(width: 6),
-            const Text(
-              'الساحة',
-              style: TextStyle(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w800,
-                color: Color(0xFF9A93AD),
-              ),
-            ),
-            const SizedBox(width: 6),
-            Text(
-              arena.name,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w900,
-                color: palette.accent,
-              ),
-            ),
-            const SizedBox(width: 6),
-            Icon(
-              Icons.expand_more_rounded,
-              size: 14,
-              color: palette.accent.withValues(alpha: 0.8),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _buildStageSelector() {
-    final unlocked = widget.run.unlockedStage;
-    final selected = widget.run.selectedStage;
-    final isStage2Unlocked = unlocked >= 2;
+    final run = widget.run;
+    final stage = run.selectedStageDefinition;
+    final palette = BiomePalette.of(stage.arena.biome);
+    final selected = run.selectedStage;
+    final unlocked = run.unlockedStage;
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
         color: const Color(0xEE1E1728),
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFF8AC6FF), width: 1.5),
+        border: Border.all(color: palette.accent, width: 1.5),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            icon: const Icon(
+            icon: Icon(
               Icons.arrow_left,
-              color: Color(0xFF8AC6FF),
+              color: selected > 1 ? palette.accent : Colors.grey,
               size: 22,
             ),
-            onPressed: selected > 1 ? () => widget.run.selectStage(1) : null,
+            onPressed: selected > 1
+                ? () => run.selectStage(selected - 1)
+                : null,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),
           ),
-          const SizedBox(width: 8),
-          Column(
-            children: [
-              Text(
-                'Stage $selected',
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                  color: Color(0xFF8AC6FF),
+          const SizedBox(width: 6),
+          GestureDetector(
+            onTap: () => showStagePicker(context, run),
+            child: Column(
+              children: [
+                Text(
+                  'المرحلة $selected',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.bold,
+                    color: palette.accent,
+                  ),
                 ),
-              ),
-              Text(
-                selected == 1
-                    ? 'المرحلة 1: قلعة الظلام'
-                    : (isStage2Unlocked
-                          ? 'المرحلة 2: الساحة الملعونة'
-                          : '🔒 Stage 2 مغلقة'),
-                style: TextStyle(
-                  fontSize: 9,
-                  color: selected == 2 && !isStage2Unlocked
-                      ? Colors.redAccent
-                      : const Color(0xFFE8E4F0),
+                Text(
+                  '${stage.name} · ${stage.arena.name}',
+                  style: const TextStyle(
+                    fontSize: 9,
+                    color: Color(0xFFE8E4F0),
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: 6),
           IconButton(
             icon: Icon(
               Icons.arrow_right,
-              color: isStage2Unlocked ? const Color(0xFF8AC6FF) : Colors.grey,
+              color: selected < unlocked ? palette.accent : Colors.grey,
               size: 22,
             ),
-            onPressed: isStage2Unlocked && selected < 2
-                ? () => widget.run.selectStage(2)
+            onPressed: selected < unlocked
+                ? () => run.selectStage(selected + 1)
                 : null,
             padding: EdgeInsets.zero,
             constraints: const BoxConstraints(),

@@ -117,21 +117,6 @@ class BiomePalette {
   };
 
   static BiomePalette of(Biome biome) => _palettes[biome]!;
-
-  /// Stage 2 is the same arena "corrupted": slightly darker, greener tint.
-  BiomePalette corrupted() => BiomePalette(
-    floorA: Color.lerp(floorA, const Color(0xFF1E3A20), 0.35)!,
-    floorB: Color.lerp(floorB, const Color(0xFF162E18), 0.35)!,
-    floorEdge: Color.lerp(floorEdge, const Color(0xFF0F2210), 0.35)!,
-    wall: Color.lerp(wall, const Color(0xFF4A3525), 0.25)!,
-    wallTop: Color.lerp(wallTop, const Color(0xFF2E6E38), 0.35)!,
-    wallShadow: Color.lerp(wallShadow, const Color(0xFF121F14), 0.35)!,
-    liquid: liquid,
-    liquidShine: liquidShine,
-    obstacle: Color.lerp(obstacle, const Color(0xFF2F6B34), 0.3)!,
-    obstacleAccent: Color.lerp(obstacleAccent, const Color(0xFF66BB6A), 0.3)!,
-    accent: accent,
-  );
 }
 
 /// A playable arena: ASCII tile grid + biome + unlock cost.

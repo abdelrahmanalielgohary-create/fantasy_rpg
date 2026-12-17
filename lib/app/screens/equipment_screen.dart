@@ -447,6 +447,8 @@ class _ItemCard extends StatelessWidget {
                         ? 'مجهّز حاليًا'
                         : owned
                         ? 'اضغط للتجهيز'
+                        : item.minStage > 1
+                        ? 'متاح من المرحلة ${item.minStage}'
                         : 'لسه ما اتحصلش عليه',
                     style: TextStyle(
                       fontSize: 8.5,

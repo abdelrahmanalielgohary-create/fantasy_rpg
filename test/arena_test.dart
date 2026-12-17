@@ -2,6 +2,7 @@ import 'dart:ui';
 
 import 'package:fantasy_rpg/game/entities/enemy.dart';
 import 'package:fantasy_rpg/game/run/run_state.dart';
+import 'package:fantasy_rpg/game/run/stages.dart';
 import 'package:fantasy_rpg/game/rpg_game.dart';
 import 'package:fantasy_rpg/game/world/arena.dart';
 import 'package:fantasy_rpg/game/world/pathfinder.dart';
@@ -109,52 +110,52 @@ void main() {
     });
   });
 
-  group('arena progression', () {
-    test('free arenas start unlocked, paid ones start locked', () {
+  group('stage progression', () {
+    test('stage 1 starts unlocked and owns the castle map', () {
       final run = RunState(loadSaved: false);
+      expect(run.selectedStage, 1);
       expect(run.selectedArena.id, 'castle');
+      expect(run.unlockedStage, 1);
       expect(run.isArenaUnlocked('castle'), isTrue);
-      expect(run.isArenaUnlocked('forest'), isTrue);
-      expect(run.isArenaUnlocked('desert'), isFalse);
-      expect(run.selectArena('desert'), isFalse);
-      expect(run.selectedArena.id, 'castle');
+      expect(run.isArenaUnlocked('forest'), isFalse);
+      run.selectStage(2); // locked: ignored
+      expect(run.selectedStage, 1);
     });
 
-    test('unlocking an arena spends coins and selects it', () {
+    test('clearing a stage unlocks the next stage and its map', () {
       final run = RunState(loadSaved: false);
-      expect(run.unlockArena('desert'), isFalse, reason: 'no coins yet');
+      run.startGame();
+      run.triggerVictory();
+      expect(run.unlockedStage, 2);
 
-      run.talents.coins = 50;
-      expect(run.unlockArena('desert'), isTrue);
-      expect(run.talents.coins, 10);
-      expect(run.selectedArena.id, 'desert');
-      expect(run.isArenaUnlocked('desert'), isTrue);
-
-      // Switching back to a free arena costs nothing.
-      expect(run.selectArena('castle'), isTrue);
-      expect(run.selectedArena.id, 'castle');
-      expect(run.talents.coins, 10);
+      run.selectStage(2);
+      expect(run.selectedStage, 2);
+      expect(run.selectedArena.id, 'forest');
+      expect(run.currentStage.arena.id, 'forest');
     });
 
-    test('unlocking an already owned arena does not charge twice', () {
+    test('unlockStage is idempotent and clamped to the catalog', () {
       final run = RunState(loadSaved: false);
-      run.talents.coins = 100;
-      expect(run.unlockArena('ruins'), isTrue);
-      expect(run.talents.coins, 40);
-      expect(run.unlockArena('ruins'), isTrue);
-      expect(run.talents.coins, 40);
+      run.unlockStage(3);
+      expect(run.unlockedStage, 3);
+      run.unlockStage(2);
+      expect(run.unlockedStage, 3);
+      run.unlockStage(99);
+      expect(run.unlockedStage, StageCatalog.count);
+      expect(run.unlockedArenas.length, StageCatalog.count);
     });
   });
 
-  group('arena in game', () {
+  group('stages in game', () {
     final flameTester = FlameTester(() => RpgGame());
 
     flameTester.testGameWidget(
-      'selecting an arena rebuilds the room for the next run',
+      'selecting a stage rebuilds the room for the next run',
       verify: (game, tester) async {
         expect(game.room.arena.id, 'castle');
 
-        expect(game.run.selectArena('forest'), isTrue);
+        game.run.unlockStage(2);
+        game.run.selectStage(2);
         game.startGame();
 
         expect(game.room.arena.id, 'forest');
@@ -172,15 +173,15 @@ void main() {
     );
 
     flameTester.testGameWidget(
-      'every arena runs a wave and paths enemies toward the player',
+      'every stage runs a wave and paths enemies toward the player',
       verify: (game, tester) async {
-        for (final arena in ArenaCatalog.all) {
-          game.run.talents.coins = 999;
-          game.run.unlockArena(arena.id);
-          expect(game.run.selectedArena.id, arena.id);
+        for (final stage in StageCatalog.all) {
+          game.run.unlockStage(stage.number);
+          game.run.selectStage(stage.number);
+          expect(game.run.selectedArena.id, stage.arenaId);
 
           game.restartRun();
-          expect(game.room.arena.id, arena.id);
+          expect(game.room.arena.id, stage.arenaId);
 
           game.spawnEnemy(
             kind: EnemyKind.slime,
@@ -196,10 +197,9 @@ void main() {
           expect(
             after,
             lessThan(before + 5),
-            reason: '${arena.id}: enemy should close in or hold, not stall',
+            reason: '${stage.arenaId}: enemy should close in or hold, not stall',
           );
           expect(game.run.gameOver, isFalse);
-          game.run.damagePlayer(0);
           game.restartRun();
         }
       },

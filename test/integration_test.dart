@@ -322,7 +322,7 @@ void main() {
       expect(reloaded.activeChallenge, isNotNull);
     });
 
-    test('SaveManager keeps talent, pet, arena and equipment saves', () async {
+    test('SaveManager keeps talent, pet, stage and equipment saves', () async {
       final run = RunState(loadSaved: false);
       run.talents.coins = 300;
       run.talents.unlock(
@@ -331,7 +331,8 @@ void main() {
       run.buyPet(PetType.cat);
       run.upgradePet(PetType.cat);
       run.talents.coins = 200;
-      run.unlockArena('ruins');
+      run.unlockStage(4);
+      run.selectStage(4);
       final weapon = EquipmentCatalog.forSlot(EquipmentSlot.weapon)
           .firstWhere((item) => item.id != EquipmentCatalog.starterWeaponId);
       run.loadout.grant(weapon.id);
@@ -350,7 +351,8 @@ void main() {
       ), isTrue);
       expect(reloaded.pets.isUnlocked(PetType.cat), isTrue);
       expect(reloaded.pets.levelOf(PetType.cat), 2);
-      expect(reloaded.isArenaUnlocked('ruins'), isTrue);
+      expect(reloaded.unlockedStage, 4);
+      expect(reloaded.selectedStage, 4);
       expect(reloaded.selectedArena.id, 'ruins');
       expect(reloaded.loadout.owns(weapon.id), isTrue);
       expect(reloaded.loadout.equippedIds()['weapon'], weapon.id);

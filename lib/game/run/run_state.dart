@@ -15,41 +15,50 @@ import '../equipment/equipment.dart';
 import '../progression/abilities.dart';
 import '../progression/upgrade.dart';
 import '../world/arena.dart';
+import 'stages.dart';
 
-/// Controls how dense enemy waves (and coin payouts) are.
+/// Difficulty controls **enemy quantity only**.
+///
+/// Easy keeps the spawn pressure of the old "Hell" setting, Medium is 3x Easy
+/// and Hell is 9x Easy. HP, damage, speed, boss stats, drop rates and rewards
+/// are deliberately untouched by this enum.
 enum WaveDensity {
-  normal,
-  intense,
+  easy,
+  medium,
   hell;
 
+  /// Quantity baseline inherited from the old Hell setting.
+  static const double legacyHellBaseline = 1.9;
+
   String get label => switch (this) {
-    WaveDensity.normal => 'عادي',
-    WaveDensity.intense => 'مكثف',
+    WaveDensity.easy => 'سهل',
+    WaveDensity.medium => 'متوسط',
     WaveDensity.hell => 'جحيم',
   };
 
-  double get enemyMultiplier => switch (this) {
-    WaveDensity.normal => 1.0,
-    WaveDensity.intense => 1.45,
-    WaveDensity.hell => 1.9,
+  /// 1 / 3 / 9 relative to Easy.
+  int get countScale => switch (this) {
+    WaveDensity.easy => 1,
+    WaveDensity.medium => 3,
+    WaveDensity.hell => 9,
   };
 
-  double get coinMultiplier => switch (this) {
-    WaveDensity.normal => 1.0,
-    WaveDensity.intense => 1.25,
-    WaveDensity.hell => 1.5,
-  };
+  /// Absolute multiplier applied once to wave quantities.
+  double get enemyMultiplier => legacyHellBaseline * countScale;
 
-  int get bossBonusCount => switch (this) {
-    WaveDensity.normal => 0,
-    WaveDensity.intense => 0,
-    WaveDensity.hell => 1,
-  };
+  /// Coins per kill stay at the Easy baseline; difficulty never multiplies
+  /// rewards (more enemies already means more kills and thus more coins).
+  double get coinMultiplier => 1.5;
 
-  static WaveDensity fromId(String id) => WaveDensity.values.firstWhere(
-    (d) => d.name == id,
-    orElse: () => WaveDensity.normal,
-  );
+  /// Reads both the new ids and the legacy normal/intense/hell names.
+  static WaveDensity fromId(String id) => switch (id) {
+    'normal' => WaveDensity.easy,
+    'intense' => WaveDensity.medium,
+    _ => WaveDensity.values.firstWhere(
+      (d) => d.name == id,
+      orElse: () => WaveDensity.easy,
+    ),
+  };
 }
 
 /// Everything that belongs to *one run*: health, level, xp, wave, coins,
@@ -67,9 +76,7 @@ class RunState extends ChangeNotifier {
   int _stage = 1;
   int _unlockedStage = 1;
   int _selectedStage = 1;
-  WaveDensity _waveDensity = WaveDensity.normal;
-  String _selectedArenaId = ArenaCatalog.defaultArena.id;
-  final Set<String> _unlockedArenas = ArenaCatalog.freeIds;
+  WaveDensity _waveDensity = WaveDensity.easy;
 
   double _hp = 100;
   int _level = 1;
@@ -132,6 +139,11 @@ class RunState extends ChangeNotifier {
   int _equipmentAtLastPayout = 0;
   int _essenceAtLastPayout = 0;
 
+  // Equipment budget for the current stage payout period. Stage loot tables
+  // cap these so one stage can never hand out most of the collection.
+  int _lootDrops = 0;
+  int _bossLootDrops = 0;
+
   int bestWave = 0;
   int bestKills = 0;
   int _lastCoinsAwarded = 0;
@@ -171,18 +183,26 @@ class RunState extends ChangeNotifier {
       // The save loads asynchronously; if the player already jumped into a run
       // before it resolved we must not clobber the live run (HP, hero, stage).
       if (_disposed || _hasStarted) return;
-      _unlockedStage = data.unlockedStage;
-      _selectedStage = math.min(data.selectedStage, data.unlockedStage);
-      _stage = _selectedStage;
+      _unlockedStage = data.unlockedStage.clamp(1, StageCatalog.count).toInt();
+      // Legacy saves unlocked arenas with coins; those purchases now map to
+      // the stages that use the same maps so nobody loses content. The arena
+      // that was selected counts as unlocked by definition.
+      for (final arenaId in <String>{...data.unlockedArenas, data.arenaId}) {
+        final stage = StageCatalog.tryForArena(arenaId);
+        if (stage != null && stage.number > _unlockedStage) {
+          _unlockedStage = stage.number;
+        }
+      }
+      var selected = data.selectedStage.clamp(1, _unlockedStage).toInt();
+      if (selected <= 1) {
+        final arenaStage = StageCatalog.tryForArena(data.arenaId);
+        if (arenaStage != null && arenaStage.number <= _unlockedStage) {
+          selected = arenaStage.number;
+        }
+      }
+      _selectedStage = selected;
+      _stage = selected;
       _waveDensity = WaveDensity.fromId(data.waveDensity);
-      _unlockedArenas
-        ..clear()
-        ..addAll(ArenaCatalog.freeIds)
-        ..addAll(data.unlockedArenas);
-      final loadedArena = ArenaCatalog.byId(data.arenaId);
-      _selectedArenaId = _unlockedArenas.contains(loadedArena.id)
-          ? loadedArena.id
-          : ArenaCatalog.defaultArena.id;
 
       final hero = availableHeroes.firstWhere(
         (h) => h.id == data.heroId,
@@ -210,12 +230,12 @@ class RunState extends ChangeNotifier {
   }
 
   void selectStage(int s) {
-    if (s >= 1 && s <= _unlockedStage) {
-      _selectedStage = s;
-      _stage = s;
-      SaveStorage.saveSelectedStage(s);
-      notifyListeners();
-    }
+    if (s < 1 || s > _unlockedStage || s > StageCatalog.count) return;
+    if (_selectedStage == s && _stage == s) return;
+    _selectedStage = s;
+    _stage = s;
+    SaveStorage.saveSelectedStage(s);
+    notifyListeners();
   }
 
   void selectWaveDensity(WaveDensity density) {
@@ -224,48 +244,38 @@ class RunState extends ChangeNotifier {
     notifyListeners();
   }
 
-  // --- Arenas --------------------------------------------------------------
+  // --- Stages --------------------------------------------------------------
 
-  ArenaDefinition get selectedArena => ArenaCatalog.byId(_selectedArenaId);
+  /// Stage of the live run (drives map, waves and loot).
+  StageDefinition get currentStage => StageCatalog.forNumber(_stage);
 
-  Set<String> get unlockedArenas => Set.unmodifiable(_unlockedArenas);
+  /// Stage highlighted in the menu.
+  StageDefinition get selectedStageDefinition =>
+      StageCatalog.forNumber(_selectedStage);
 
-  bool isArenaUnlocked(String id) => _unlockedArenas.contains(id);
+  /// The map is a property of the stage: there is no independent map picker.
+  ArenaDefinition get selectedArena => selectedStageDefinition.arena;
 
-  /// Picks an already unlocked arena. Returns false when it is still locked.
-  bool selectArena(String id) {
-    final arena = ArenaCatalog.byId(id);
-    if (!_unlockedArenas.contains(arena.id)) return false;
-    if (_selectedArenaId == arena.id) return true;
-    _selectedArenaId = arena.id;
-    SaveManager.saveArenaData(selected: _selectedArenaId, unlocked: _unlockedArenas);
-    notifyListeners();
-    return true;
-  }
+  bool get hasNextStage => _stage < StageCatalog.count;
 
-  /// Buys a locked arena with coins and selects it right away.
-  bool unlockArena(String id) {
-    final arena = ArenaCatalog.byId(id);
-    if (_unlockedArenas.contains(arena.id)) return selectArena(arena.id);
-    if (arena.isFree) {
-      _unlockedArenas.add(arena.id);
-      return selectArena(arena.id);
-    }
-    if (talents.coins < arena.unlockCost) return false;
-    talents.coins -= arena.unlockCost;
-    _unlockedArenas.add(arena.id);
-    _selectedArenaId = arena.id;
-    SaveManager.saveTalents(talents);
-    SaveManager.saveArenaData(selected: _selectedArenaId, unlocked: _unlockedArenas);
-    notifyListeners();
-    return true;
-  }
+  Set<String> get unlockedArenas => <String>{
+    for (final stage in StageCatalog.all)
+      if (stage.number <= _unlockedStage) stage.arenaId,
+  };
 
-  void unlockNextStage() {
-    _unlockedStage = math.max(_unlockedStage, 2);
-    SaveStorage.saveUnlockedStage(2);
+  bool isArenaUnlocked(String id) =>
+      StageCatalog.forArena(id).number <= _unlockedStage;
+
+  /// Unlocks stages up to [stage] (clamped to the catalog).
+  void unlockStage(int stage) {
+    final capped = stage.clamp(1, StageCatalog.count).toInt();
+    if (capped <= _unlockedStage) return;
+    _unlockedStage = capped;
+    SaveStorage.saveUnlockedStage(capped);
     notifyListeners();
   }
+
+  void unlockNextStage() => unlockStage(_stage + 1);
 
   double get hp => _hp;
   int get level => _level;
@@ -321,7 +331,7 @@ class RunState extends ChangeNotifier {
   ProgressSnapshot get progressSnapshot => ProgressSnapshot(
     stats: stats,
     equipmentOwned: loadout.owned.length,
-    arenasUnlocked: _unlockedArenas.length,
+    arenasUnlocked: _unlockedStage,
     petsUnlocked: pets.unlocked.length,
     talentsUnlocked: talents.unlockedByHero.values.fold<int>(
       0,
@@ -452,24 +462,33 @@ class RunState extends ChangeNotifier {
     SaveManager.savePets(pets);
   }
 
-  void goToStage2() {
-    _stage = 2;
-    _selectedStage = 2;
-    _unlockedStage = math.max(_unlockedStage, 2);
-    SaveStorage.saveUnlockedStage(2);
-    SaveStorage.saveSelectedStage(2);
+  /// Continues the same run on stage [n] (used by the victory screen).
+  ///
+  /// Stage 1 already paid out, so the new stage is a fresh reward period: its
+  /// victory/death banks a second payout instead of being swallowed by the
+  /// "rewards paid once" guard.
+  void goToStage(int n) {
+    final target = n.clamp(1, StageCatalog.count).toInt();
+    _stage = target;
+    _selectedStage = target;
+    _unlockedStage = math.max(_unlockedStage, target);
+    SaveStorage.saveUnlockedStage(_unlockedStage);
+    SaveStorage.saveSelectedStage(target);
     _gameOver = false;
     _gameWon = false;
-    // Stage 1 already paid out; Stage 2 is a fresh reward period so its own
-    // victory/death banks a second payout instead of being swallowed by the
-    // "rewards paid once" guard.
     _rewardsPaid = false;
     _lastCoinsAwarded = 0;
     _runCoins = 0;
     _coinRemainder = 0;
+    _lootDrops = 0;
+    _bossLootDrops = 0;
     combo.reset();
     notifyListeners();
   }
+
+  void goToStage2() => goToStage(2);
+
+  void goToNextStage() => goToStage(_stage + 1);
 
   void startGame() {
     _hasStarted = true;
@@ -478,9 +497,9 @@ class RunState extends ChangeNotifier {
 
   void triggerVictory() {
     _gameWon = true;
-    if (_stage == 1) {
-      _unlockedStage = math.max(_unlockedStage, 2);
-      SaveStorage.saveUnlockedStage(2);
+    if (_stage < StageCatalog.count) {
+      _unlockedStage = math.max(_unlockedStage, _stage + 1);
+      SaveStorage.saveUnlockedStage(_unlockedStage);
     }
     _payRewards(won: true);
     notifyListeners();
@@ -600,15 +619,43 @@ class RunState extends ChangeNotifier {
     return true;
   }
 
-  /// Rolls an equipment drop for the collection. When every item is already
-  /// owned the drop converts into coins instead of wasting the reward.
+  /// True while the current stage's loot budget still allows a drop.
+  bool canDropEquipment({required bool boss}) {
+    final loot = currentStage.loot;
+    final used = boss ? _bossLootDrops : _lootDrops;
+    return used < loot.maxDropsFor(boss: boss);
+  }
+
+  /// Rolls an equipment drop for the collection, respecting the stage's loot
+  /// table and per-stage budget. When the budget or the stage pool is
+  /// exhausted the drop converts into coins instead of being wasted.
   EquipmentItem? grantRandomEquipment({bool boss = false}) {
-    final item = EquipmentCatalog.rollDrop(_lootRandom, loadout, boss: boss);
-    if (item == null) {
-      final coins = boss ? 30 : 8;
+    final stage = currentStage;
+    final loot = stage.loot;
+    final coins = boss ? 30 : 8;
+
+    if (!canDropEquipment(boss: boss)) {
       addBonusCoins(coins);
-      showLootToast('كل المعدات مكتملة · +$coins عملة');
+      showLootToast('وصلت لحد عتاد المرحلة · +$coins عملة');
       return null;
+    }
+
+    final item = EquipmentCatalog.rollDrop(
+      _lootRandom,
+      loadout,
+      boss: boss,
+      stage: stage.number,
+      weights: boss ? loot.bossWeights : loot.normalWeights,
+    );
+    if (item == null) {
+      addBonusCoins(coins);
+      showLootToast('كل عتاد المرحلة مكتمل · +$coins عملة');
+      return null;
+    }
+    if (boss) {
+      _bossLootDrops++;
+    } else {
+      _lootDrops++;
     }
     loadout.grant(item.id);
     _equipmentFound++;
@@ -676,10 +723,12 @@ class RunState extends ChangeNotifier {
     if (isBoss) _bossKills++;
     combo.registerKill();
     final challengeCoinMul = activeChallenge?.coinMul ?? 1.0;
+    final stageCoinMul = currentStage.coinMul;
     _coinRemainder +=
         1.0 *
         combo.multiplier *
         _waveDensity.coinMultiplier *
+        stageCoinMul *
         challengeCoinMul;
     final whole = _coinRemainder.floor();
     if (whole > 0) {
@@ -687,13 +736,13 @@ class RunState extends ChangeNotifier {
       _runCoins += whole;
     }
     if (isBoss) {
-      _runCoins += (15 * challengeCoinMul).round();
+      _runCoins += (15 * stageCoinMul * challengeCoinMul).round();
     }
     notifyListeners();
   }
 
   void addBonusCoins(int amount) {
-    if (_gameOver || amount <= 0) return;
+    if (_gameOver || _gameWon || amount <= 0) return;
     _runCoins += amount;
     notifyListeners();
   }
@@ -779,6 +828,7 @@ class RunState extends ChangeNotifier {
       equipmentFound: equipDelta,
       won: won,
       stage: _stage,
+      xpMul: currentStage.xpMul,
     );
     _killsAtLastPayout = _kills;
     _bossKillsAtLastPayout = _bossKills;
@@ -895,7 +945,7 @@ class RunState extends ChangeNotifier {
 
   /// Damages the player and triggers end-of-run payouts on death.
   void damagePlayer(double amount) {
-    if (_gameOver || amount <= 0) return;
+    if (_gameOver || _gameWon || amount <= 0) return;
     _hp = math.max(0, _hp - amount);
     if (_hp <= 0) {
       _gameOver = true;
@@ -956,6 +1006,8 @@ class RunState extends ChangeNotifier {
     _chestsAtLastPayout = 0;
     _equipmentAtLastPayout = 0;
     _essenceAtLastPayout = 0;
+    _lootDrops = 0;
+    _bossLootDrops = 0;
     _xpGainAccumulator = 0;
     _tickNotifyAccumulator = 0;
     _lootToast = null;

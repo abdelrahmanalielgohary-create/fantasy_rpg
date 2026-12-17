@@ -1,22 +1,23 @@
 import 'package:flutter/material.dart';
 
 import '../../game/run/run_state.dart';
+import '../../game/run/stages.dart';
 import '../../game/world/arena.dart';
 
-/// Opens the arena picker. The dialog listens to [run] so buying/unlocking an
-/// arena refreshes the cards (and the coin pill) immediately.
-Future<void> showArenaPicker(BuildContext context, RunState run) {
+/// Opens the stage picker. Each stage owns its map, so there is no separate
+/// arena/map selection anywhere in the game.
+Future<void> showStagePicker(BuildContext context, RunState run) {
   return showDialog<void>(
     context: context,
     builder: (context) => Directionality(
       textDirection: TextDirection.rtl,
-      child: _ArenaPickerDialog(run: run),
+      child: _StagePickerDialog(run: run),
     ),
   );
 }
 
-class _ArenaPickerDialog extends StatelessWidget {
-  const _ArenaPickerDialog({required this.run});
+class _StagePickerDialog extends StatelessWidget {
+  const _StagePickerDialog({required this.run});
 
   final RunState run;
 
@@ -30,7 +31,7 @@ class _ArenaPickerDialog extends StatelessWidget {
       ),
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 780, maxHeight: 560),
+        constraints: const BoxConstraints(maxWidth: 860, maxHeight: 600),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
           child: AnimatedBuilder(
@@ -43,14 +44,14 @@ class _ArenaPickerDialog extends StatelessWidget {
                   Row(
                     children: [
                       const Icon(
-                        Icons.map_rounded,
+                        Icons.flag_rounded,
                         color: Color(0xFFE3B04B),
                         size: 22,
                       ),
                       const SizedBox(width: 8),
                       const Expanded(
                         child: Text(
-                          'اختر الساحة',
+                          'اختر المرحلة',
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 17,
@@ -58,8 +59,6 @@ class _ArenaPickerDialog extends StatelessWidget {
                           ),
                         ),
                       ),
-                      _CoinPill(coins: run.walletCoins),
-                      const SizedBox(width: 6),
                       IconButton(
                         onPressed: () => Navigator.of(context).pop(),
                         icon: const Icon(
@@ -72,7 +71,7 @@ class _ArenaPickerDialog extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   const Text(
-                    'كل ساحة ليها تصميم وعوائق وطابع مختلف. الساحة المختارة هي اللي هتلعب فيها.',
+                    'كل مرحلة لها خريطتها وأعداؤها ومكافآتها. المرحلة الجديدة تفتح لما تكمل اللي قبلها.',
                     style: TextStyle(color: Color(0xFF9A93AD), fontSize: 11),
                   ),
                   const SizedBox(height: 10),
@@ -83,8 +82,8 @@ class _ArenaPickerDialog extends StatelessWidget {
                         runSpacing: 12,
                         alignment: WrapAlignment.center,
                         children: [
-                          for (final arena in ArenaCatalog.all)
-                            _ArenaCard(arena: arena, run: run),
+                          for (final stage in StageCatalog.all)
+                            _StageCard(stage: stage, run: run),
                         ],
                       ),
                     ),
@@ -99,65 +98,33 @@ class _ArenaPickerDialog extends StatelessWidget {
   }
 }
 
-class _CoinPill extends StatelessWidget {
-  const _CoinPill({required this.coins});
+class _StageCard extends StatelessWidget {
+  const _StageCard({required this.stage, required this.run});
 
-  final int coins;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: const Color(0x33E3B04B),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0x99E3B04B)),
-      ),
-      child: Directionality(
-        textDirection: TextDirection.ltr,
-        child: Text(
-          '$coins عملة',
-          style: const TextStyle(
-            color: Color(0xFFE3B04B),
-            fontSize: 11,
-            fontWeight: FontWeight.w900,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ArenaCard extends StatelessWidget {
-  const _ArenaCard({required this.arena, required this.run});
-
-  final ArenaDefinition arena;
+  final StageDefinition stage;
   final RunState run;
 
   void _onTap(BuildContext context) {
-    final unlocked = run.isArenaUnlocked(arena.id);
-    if (unlocked) {
-      run.selectArena(arena.id);
+    if (stage.number > run.unlockedStage) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            'أكمل المرحلة ${stage.number - 1} الأول عشان تفتح "${stage.name}"',
+          ),
+          duration: const Duration(seconds: 2),
+        ),
+      );
       return;
     }
-    final ok = run.unlockArena(arena.id);
-    if (ok) return;
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        content: Text(
-          'محتاج ${arena.unlockCost} عملة عشان تفتح "${arena.name}"',
-        ),
-        duration: const Duration(seconds: 2),
-      ),
-    );
+    run.selectStage(stage.number);
+    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final unlocked = run.isArenaUnlocked(arena.id);
-    final selected = run.selectedArena.id == arena.id;
-    final palette = BiomePalette.of(arena.biome);
-    final affordable = run.walletCoins >= arena.unlockCost;
+    final unlocked = stage.number <= run.unlockedStage;
+    final selected = run.selectedStage == stage.number;
+    final palette = BiomePalette.of(stage.arena.biome);
 
     final borderColor = selected
         ? const Color(0xFFE3B04B)
@@ -166,7 +133,7 @@ class _ArenaCard extends StatelessWidget {
         : const Color(0x33FFFFFF);
 
     return SizedBox(
-      width: 226,
+      width: 250,
       child: Material(
         color: Colors.transparent,
         child: InkWell(
@@ -176,7 +143,9 @@ class _ArenaCard extends StatelessWidget {
             duration: const Duration(milliseconds: 140),
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: selected ? const Color(0xFF2A2438) : const Color(0xFF221F2E),
+              color: selected
+                  ? const Color(0xFF2A2438)
+                  : const Color(0xFF221F2E),
               borderRadius: BorderRadius.circular(14),
               border: Border.all(color: borderColor, width: selected ? 2 : 1),
             ),
@@ -186,19 +155,17 @@ class _ArenaCard extends StatelessWidget {
                 ClipRRect(
                   borderRadius: BorderRadius.circular(8),
                   child: SizedBox(
-                    height: 86,
+                    height: 78,
                     child: CustomPaint(
-                      painter: ArenaPreviewPainter(arena: arena),
+                      painter: StagePreviewPainter(stage: stage),
                       child: unlocked
                           ? null
-                          : ColoredBox(
-                              color: const Color(0x99000000),
+                          : const ColoredBox(
+                              color: Color(0x99000000),
                               child: Center(
                                 child: Icon(
                                   Icons.lock_rounded,
-                                  color: affordable
-                                      ? const Color(0xFFE3B04B)
-                                      : const Color(0xFF8C869B),
+                                  color: Color(0xFF8C869B),
                                   size: 26,
                                 ),
                               ),
@@ -211,12 +178,12 @@ class _ArenaCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        arena.name,
+                        'المرحلة ${stage.number} · ${stage.name}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
                           color: Colors.white,
-                          fontSize: 13,
+                          fontSize: 12.5,
                           fontWeight: FontWeight.w900,
                         ),
                       ),
@@ -231,7 +198,7 @@ class _ArenaCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
-                        arena.biome.label,
+                        stage.arena.biome.label,
                         style: TextStyle(
                           color: palette.accent,
                           fontSize: 9,
@@ -243,7 +210,7 @@ class _ArenaCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  arena.description,
+                  stage.description,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -252,8 +219,19 @@ class _ArenaCard extends StatelessWidget {
                     height: 1.35,
                   ),
                 ),
+                const SizedBox(height: 6),
+                Text(
+                  'الخريطة: ${stage.arena.name}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: palette.accent.withValues(alpha: 0.85),
+                    fontSize: 9,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
                 const SizedBox(height: 8),
-                _statusChip(unlocked, selected, affordable),
+                _statusChip(unlocked, selected),
               ],
             ),
           ),
@@ -262,12 +240,12 @@ class _ArenaCard extends StatelessWidget {
     );
   }
 
-  Widget _statusChip(bool unlocked, bool selected, bool affordable) {
+  Widget _statusChip(bool unlocked, bool selected) {
     late final String label;
     late final Color color;
     late final IconData icon;
     if (selected) {
-      label = 'الساحة الحالية';
+      label = 'المرحلة الحالية';
       color = const Color(0xFFE3B04B);
       icon = Icons.check_circle_rounded;
     } else if (unlocked) {
@@ -275,8 +253,8 @@ class _ArenaCard extends StatelessWidget {
       color = const Color(0xFF8AC6FF);
       icon = Icons.touch_app_rounded;
     } else {
-      label = '${arena.unlockCost} عملة للفتح';
-      color = affordable ? const Color(0xFFE3B04B) : const Color(0xFFE3534B);
+      label = 'مقفولة — أكمل المرحلة ${stage.number - 1}';
+      color = const Color(0xFFE3534B);
       icon = Icons.lock_open_rounded;
     }
     return Row(
@@ -304,15 +282,16 @@ class _ArenaCard extends StatelessWidget {
   }
 }
 
-/// Tiny top-down preview of an arena grid: floor checkerboard, walls,
-/// obstacles and liquid, drawn in the arena's biome palette.
-class ArenaPreviewPainter extends CustomPainter {
-  ArenaPreviewPainter({required this.arena});
+/// Tiny top-down preview of a stage's assigned map: floor checkerboard,
+/// walls, obstacles and liquid, drawn in the arena's biome palette.
+class StagePreviewPainter extends CustomPainter {
+  StagePreviewPainter({required this.stage});
 
-  final ArenaDefinition arena;
+  final StageDefinition stage;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final arena = stage.arena;
     final palette = BiomePalette.of(arena.biome);
     final tileW = size.width / arena.cols;
     final tileH = size.height / arena.rows;
@@ -338,7 +317,12 @@ class ArenaPreviewPainter extends CustomPainter {
           case '#':
             canvas.drawRect(rect, wall);
             canvas.drawRect(
-              Rect.fromLTWH(col * tileW, row * tileH, tileW + 0.5, tileH * 0.35),
+              Rect.fromLTWH(
+                col * tileW,
+                row * tileH,
+                tileW + 0.5,
+                tileH * 0.35,
+              ),
               wallTop,
             );
           case '~':
@@ -361,6 +345,6 @@ class ArenaPreviewPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant ArenaPreviewPainter oldDelegate) =>
-      oldDelegate.arena.id != arena.id;
+  bool shouldRepaint(covariant StagePreviewPainter oldDelegate) =>
+      oldDelegate.stage.number != stage.number;
 }

@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flame/components.dart';
 
 import '../rpg_game.dart';
+import '../world/arena.dart';
 import '../world/movement.dart';
 import 'fireball.dart';
 
@@ -658,7 +659,7 @@ class Enemy extends PositionComponent with HasGameReference<RpgGame> {
     final center = Offset(size.x / 2, size.y / 2);
     final r = radius;
     final bob = math.sin(_wobble) * (r * 0.08);
-    final isStage2 = game.run.stage == 2;
+    final isStage2 = game.run.currentStage.arena.biome == Biome.forest;
 
     canvas.drawOval(
       Rect.fromCenter(

@@ -73,7 +73,7 @@ class LocalSaveDataSource {
         'selectedStage': prefs.getInt(_keySelectedStage) ?? 1,
         'heroId': prefs.getString(_keySelectedHero) ?? 'steve',
         'totalKills': prefs.getInt(_keyTotalKills) ?? 0,
-        'waveDensity': prefs.getString(_keyWaveDensity) ?? 'normal',
+        'waveDensity': prefs.getString(_keyWaveDensity) ?? 'easy',
       };
     } catch (_) {
       return {
@@ -81,7 +81,7 @@ class LocalSaveDataSource {
         'selectedStage': 1,
         'heroId': 'steve',
         'totalKills': 0,
-        'waveDensity': 'normal',
+        'waveDensity': 'easy',
       };
     }
   }

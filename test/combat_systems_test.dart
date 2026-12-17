@@ -278,17 +278,43 @@ void main() {
       expect(run.talents.coins, banked);
     });
 
-    test('harder density spawns more enemies and pays more coins', () {
-      final normal = WavePlan.forWave(10);
-      final hell = WavePlan.forWave(10, density: WaveDensity.hell);
-
-      expect(hell.minionCount, greaterThan(normal.minionCount));
-      expect(hell.bossCount, greaterThan(normal.bossCount));
+    test('difficulty scales enemy quantity only (1x / 3x / 9x)', () {
+      expect(WaveDensity.easy.countScale, 1);
+      expect(WaveDensity.medium.countScale, 3);
+      expect(WaveDensity.hell.countScale, 9);
       expect(
-        WaveDensity.hell.coinMultiplier,
-        greaterThan(WaveDensity.normal.coinMultiplier),
+        WaveDensity.medium.enemyMultiplier,
+        closeTo(WaveDensity.easy.enemyMultiplier * 3, 1e-9),
+      );
+      expect(
+        WaveDensity.hell.enemyMultiplier,
+        closeTo(WaveDensity.easy.enemyMultiplier * 9, 1e-9),
       );
 
+      final easy = WavePlan.forWave(7);
+      final medium = WavePlan.forWave(7, density: WaveDensity.medium);
+      final hell = WavePlan.forWave(7, density: WaveDensity.hell);
+
+      expect(medium.count, closeTo(easy.count * 3, 3));
+      expect(hell.count, closeTo(easy.count * 9, 9));
+      // Difficulty never touches HP, damage, speed or boss counts.
+      expect(medium.hpMul, easy.hpMul);
+      expect(hell.hpMul, easy.hpMul);
+      expect(medium.damageMul, easy.damageMul);
+      expect(hell.damageMul, easy.damageMul);
+      expect(hell.speedMul, easy.speedMul);
+      expect(hell.bossCount, easy.bossCount);
+
+      final easyBoss = WavePlan.forWave(10);
+      final hellBoss = WavePlan.forWave(10, density: WaveDensity.hell);
+      expect(hellBoss.minionCount, closeTo(easyBoss.minionCount * 9, 9));
+      expect(hellBoss.bossCount, easyBoss.bossCount);
+
+      // Per-kill rewards are identical across difficulties.
+      expect(
+        WaveDensity.hell.coinMultiplier,
+        WaveDensity.easy.coinMultiplier,
+      );
       final a = RunState(loadSaved: false)..reset();
       final b = RunState(loadSaved: false)
         ..reset()
@@ -297,7 +323,7 @@ void main() {
         a.addKill();
         b.addKill();
       }
-      expect(b.runCoins, greaterThan(a.runCoins));
+      expect(b.runCoins, a.runCoins);
     });
   });
 }

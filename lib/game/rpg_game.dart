@@ -550,9 +550,10 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
     resumeEngine();
   }
 
-  void startStage2() {
+  void startNextStage() {
+    if (!run.hasNextStage) return;
     _clearRunEntities();
-    run.goToStage2();
+    run.goToNextStage();
     _syncArena();
     _resetPlayerAndCompanion();
     _pausedForDraft = false;
@@ -560,6 +561,9 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
     _snapCameraToPlayer();
     resumeEngine();
   }
+
+  /// Kept for older call sites/tests; continues to the next stage.
+  void startStage2() => startNextStage();
 
   // --- Draft flow ----------------------------------------------------------
 
@@ -737,18 +741,16 @@ class RpgGame extends FlameGame with HasKeyboardHandlerComponents {
     };
     world.add(EssenceOrb(position: enemy.position.clone(), value: value));
 
-    // Equipment loot: bosses always drop, elites often, regular mobs rarely.
-    final dropChance = enemy.kind == EnemyKind.boss
-        ? 1.0
-        : enemy.isElite
-        ? 0.5
-        : 0.035;
-    if (_random.nextDouble() < dropChance) {
+    // Equipment loot: chances and budget come from the stage's loot table.
+    // Difficulty is intentionally absent here, so it can never multiply the
+    // drop rate; the per-stage budget also caps extra rolls from bigger waves.
+    final isBoss = enemy.kind == EnemyKind.boss;
+    final loot = run.currentStage.loot;
+    final dropChance = loot.chanceFor(boss: isBoss, elite: enemy.isElite);
+    if (run.canDropEquipment(boss: isBoss) &&
+        _random.nextDouble() < dropChance) {
       world.add(
-        LootDrop(
-          position: enemy.position.clone(),
-          boss: enemy.kind == EnemyKind.boss,
-        ),
+        LootDrop(position: enemy.position.clone(), boss: isBoss),
       );
     }
   }

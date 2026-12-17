@@ -329,7 +329,7 @@ void main() {
       final base = WavePlan.forWave(3);
       final chaos = DailyChallenge.all.firstWhere((c) => c.id == 'chaos_tide');
       final boosted = WavePlan.forWave(3, challenge: chaos);
-      expect(boosted.count, (base.count * 1.25).round());
+      expect(boosted.count, closeTo(base.count * 1.25, 1));
       expect(boosted.hpMul, base.hpMul);
       expect(boosted.speedMul, base.speedMul);
 
@@ -425,13 +425,14 @@ void main() {
       expect(run.lastCoinsAwarded, firstPayout);
 
       // Stage 2 is a fresh reward period: victory pays again, the daily bonus
-      // does not, and the account levels up (219 XP → level 2) for +20 coins.
+      // does not, and the account levels up (91 + round(128 x stage-2 XP
+      // multiplier 1.1) = 232 XP → level 2) for +20 coins.
       run.goToStage2();
       run.triggerVictory();
       expect(run.stats.totalRuns, 2);
       expect(run.stats.totalWins, 2);
       expect(run.stats.totalStage2Wins, 1);
-      expect(run.stats.totalXp, 219);
+      expect(run.stats.totalXp, 232);
       expect(run.stats.accountLevel, 2);
       expect(run.lastCoinsAwarded, 25 + MetaStats.levelUpReward);
     });

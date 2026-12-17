@@ -4,6 +4,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../core/meta_stats.dart';
 import '../core/palette.dart';
 import '../game/run/run_state.dart';
+import '../game/run/stages.dart';
 
 class VictoryOverlay extends StatelessWidget {
   const VictoryOverlay({
@@ -21,7 +22,10 @@ class VictoryOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isStage1 = run.stage == 1;
+    final hasNext = run.hasNextStage;
+    final nextStage = hasNext
+        ? StageCatalog.forNumber(run.stage + 1)
+        : null;
     final coinsEarned = run.lastCoinsAwarded;
 
     return Directionality(
@@ -41,9 +45,9 @@ class VictoryOverlay extends StatelessWidget {
                 ),
                 SizedBox(height: 10.h),
                 Text(
-                  isStage1
-                      ? 'مبروك! لقد انتصرت في Stage 1!'
-                      : 'مبروك! انتصرت في اللعبة بالكامل!',
+                  hasNext
+                      ? 'مبروك! لقد انتصرت في المرحلة ${run.stage}!'
+                      : 'مبروك! أكملت كل المراحل!',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 28,
@@ -60,9 +64,9 @@ class VictoryOverlay extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  isStage1
-                      ? 'أكملت الـ 10 ويفات بنجاح! هل أنت مستعد لتحدي غابة الجوبلن في Stage 2؟'
-                      : 'هزمت غابة الجوبلن والـ Stage 2 وأصبحت البطل الأسطوري الفائز!',
+                  hasNext
+                      ? 'أكملت الـ${run.currentStage.waveCount} ويفات بنجاح! هل أنت مستعد لـ ${nextStage!.label}؟'
+                      : 'هزمت كل المراحل المتاحة وأصبحت البطل الأسطوري!',
                   style: const TextStyle(
                     fontSize: 13.5,
                     color: Palette.textDim,
@@ -115,7 +119,7 @@ class VictoryOverlay extends StatelessWidget {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     FilledButton(
-                      onPressed: isStage1 ? onNextStage : onRestart,
+                      onPressed: hasNext ? onNextStage : onRestart,
                       style: FilledButton.styleFrom(
                         backgroundColor: Palette.accent,
                         foregroundColor: const Color(0xFF14131A),
@@ -128,7 +132,9 @@ class VictoryOverlay extends StatelessWidget {
                         ),
                       ),
                       child: Text(
-                        isStage1 ? 'انتقل إلى Stage 2' : 'العب من جديد',
+                        hasNext
+                            ? 'انتقل إلى المرحلة ${run.stage + 1}'
+                            : 'العب من جديد',
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w800,

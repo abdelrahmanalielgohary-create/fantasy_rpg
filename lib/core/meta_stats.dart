@@ -152,6 +152,7 @@ class MetaStats {
     required int equipmentFound,
     required bool won,
     required int stage,
+    double xpMul = 1,
   }) {
     final levelBefore = accountLevel;
     final safeKills = math.max(0, kills);
@@ -171,11 +172,13 @@ class MetaStats {
     totalEssence += math.max(0, essence);
     totalEquipmentFound += math.max(0, equipmentFound);
     totalXp +=
-        safeKills * 3 +
-        safeBosses * 10 +
-        math.max(0, wave) * 8 +
-        (won ? 80 : 0) +
-        (won && stage >= 2 ? 40 : 0);
+        ((safeKills * 3 +
+                    safeBosses * 10 +
+                    math.max(0, wave) * 8 +
+                    (won ? 80 : 0) +
+                    (won && stage > 1 ? (stage - 1) * 40 : 0)) *
+                xpMul)
+            .round();
     return accountLevel - levelBefore;
   }
 

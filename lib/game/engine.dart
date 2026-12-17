@@ -94,7 +94,7 @@ class GameEngine extends ChangeNotifier {
 
   void nextStage() {
     initRenderer();
-    game.startStage2();
+    game.startNextStage();
     _syncFlow();
   }
 

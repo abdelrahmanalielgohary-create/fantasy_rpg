@@ -127,8 +127,7 @@ class Room extends PositionComponent with HasGameReference<RpgGame> {
   @override
   void render(Canvas canvas) {
     final size = mapSize;
-    final base = BiomePalette.of(arena.biome);
-    final palette = game.run.stage == 2 ? base.corrupted() : base;
+    final palette = BiomePalette.of(arena.biome);
 
     final floorAPaint = Paint()..color = palette.floorA;
     final floorBPaint = Paint()..color = palette.floorB;
