@@ -3,12 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import 'app/screens/fade_route.dart';
+import 'features/combat/presentation/screens/fade_route.dart';
 import 'app/screens/main_menu.dart';
 import 'app/screens/pet_sanctuary.dart';
 import 'app/screens/skill_tree.dart';
 import 'app/splash_screen.dart';
-import 'domain/entities/hero.dart';
+import 'features/combat/domain/entities/hero.dart';
 import 'game/engine.dart';
 import 'game/rpg_game.dart';
 import 'ui/card_draft_overlay.dart';
